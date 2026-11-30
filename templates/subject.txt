@@ -1,1 +1,1 @@
-[{{service_name}}] Day {{day}} · {{title}}
+[12월의 배경화면] {{date}} 💌
