@@ -188,21 +188,22 @@ def load_subscribers() -> list[str]:
 
 # ---------------------------------------------------------------- 메일
 TEMPLATES_DIR = ROOT / "templates"
-_LOOP = re.compile(r"\{\{#images\}\}(.*?)\{\{/images\}\}", re.S)
-_IF = re.compile(r"\{\{([#^])(\w+)\}\}(.*?)\{\{/\2\}\}", re.S)
+_SECTION = re.compile(r"\{\{([#^])(\w+)\}\}(.*?)\{\{/\2\}\}", re.S)
 _VAR = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 
 
 def render(tpl: str, ctx: dict, escape: bool = True) -> str:
     """아주 작은 템플릿 엔진.
     {{name}}              값 출력 (HTML 이스케이프)
-    {{#name}}...{{/name}} 값이 있을 때만 표시   {{^name}}...{{/name}} 값이 없을 때만 표시
-    {{#images}}...{{/images}} 이미지마다 반복 ({{src}}, {{index}} 사용)"""
-    def loop(m):
-        return "".join(render(m.group(1), {**ctx, **img}, escape) for img in ctx.get("images", []))
-    tpl = _LOOP.sub(loop, tpl)
-    while _IF.search(tpl):
-        tpl = _IF.sub(lambda m: m.group(3) if bool(ctx.get(m.group(2))) == (m.group(1) == "#") else "", tpl)
+    {{#name}}...{{/name}} 값이 있을 때만 표시 / 값이 목록이면 항목마다 반복
+    {{^name}}...{{/name}} 값이 없을 때만 표시"""
+    def section(m):
+        kind, key, inner = m.groups()
+        v = ctx.get(key)
+        if kind == "#" and isinstance(v, list):
+            return "".join(render(inner, {**ctx, **item}, escape) for item in v)
+        return render(inner, ctx, escape) if bool(v) == (kind == "#") else ""
+    tpl = _SECTION.sub(section, tpl)
 
     def var(m):
         v = ctx.get(m.group(1), "")
@@ -253,7 +254,14 @@ def render_parts(ctx: dict, image_srcs: list[str]) -> tuple[str, str, str]:
     """(제목, 텍스트 본문, HTML 본문)"""
     subject = render(_tpl("subject.txt"), ctx, escape=False).strip().splitlines()[0]
     text = render(_tpl("email.txt"), ctx, escape=False)
-    html_ctx = {**ctx, "images": [{"src": s, "index": i} for i, s in enumerate(image_srcs, 1)]}
+    images = [{"src": s, "index": i} for i, s in enumerate(image_srcs, 1)]
+    cols = max(1, int(os.getenv("GRID_COLUMNS") or "2"))
+    rows = []
+    for k in range(0, len(images), cols):  # 2열 그리드: 마지막 줄은 빈 칸으로 채움
+        cells = images[k:k + cols]
+        cells += [{"src": "", "index": ""}] * (cols - len(cells))
+        rows.append({"cells": cells})
+    html_ctx = {**ctx, "images": images, "rows": rows, "cell_width": f"{100 // cols}%"}
     # 템플릿 안의 <!-- 설명 주석 -->은 메일에 넣지 않는다
     body = render(re.sub(r"<!--.*?-->\s*", "", _tpl("email.html"), flags=re.S), html_ctx)
     return subject, text, body

@@ -18,6 +18,8 @@
     {{^message}} ... {{/message}}     message가 없을 때만 표시
     {{#multiple}} ... {{/multiple}}   이미지가 2장 이상일 때만 표시
     {{#images}} <img src="{{src}}"> {{/images}}   이미지마다 반복 ({{index}} = 1, 2, 3...)
+    {{#rows}} <tr> {{#cells}} <td>{{#src}}<img src="{{src}}">{{/src}}</td> {{/cells}} </tr> {{/rows}}
+                                      2열 그리드 (열 수는 GRID_COLUMNS 변수, 기본 2). 빈 칸은 src가 비어 있음
 
   메일 앱 호환을 위해 CSS는 <style> 대신 style="" 속성(인라인)으로 쓰는 게 안전합니다.
 -->
@@ -29,9 +31,17 @@
 
   <img src="{{day_src}}" width="{{day_width}}" alt="{{day_label}}" style="display:block;margin:0 auto 20px;border:0;max-width:100%;height:auto">
 
-  {{#images}}
-  <img src="{{src}}" alt="{{day_label}} {{index}}" style="width:100%;max-width:360px;border-radius:16px;display:block;margin:0 auto 16px">
-  {{/images}}
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:420px;margin:0 auto">
+    {{#rows}}
+    <tr>
+      {{#cells}}
+      <td width="{{cell_width}}" valign="top" style="padding:5px">
+        {{#src}}<img src="{{src}}" alt="{{day_label}} {{index}}" width="100%" style="display:block;width:100%;height:auto;border:0;border-radius:12px">{{/src}}
+      </td>
+      {{/cells}}
+    </tr>
+    {{/rows}}
+  </table>
 
 </td></tr>
 </table>
