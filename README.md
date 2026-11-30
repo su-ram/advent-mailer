@@ -34,18 +34,28 @@ python send_daily.py --check
 1. 보낼 Gmail 계정에 2단계 인증 켜기
 2. https://myaccount.google.com/apppasswords 에서 앱 비밀번호 생성 (16자리)
 
-### 3. 구독 신청 받기 — 구글 폼 + 시트 (10분)
-1. **구독 폼**: 구글 폼 만들기 → 설정 > 응답 > *이메일 주소 수집: 응답자 입력*.
-   개인정보 수집·이용 동의 체크 항목 추가(수집 항목: 이메일 / 목적: 배경화면 발송 / 보유기간: 서비스 종료 후 파기).
-2. 폼 응답 > *스프레드시트에 연결* → 생긴 시트 탭 이름을 `구독`으로 변경
-3. **수신거부 폼**: 이메일만 받는 폼을 하나 더 만들고, *같은 스프레드시트*에 연결 → 탭 이름 `수신거부`
-4. 수신거부 폼 링크(forms.gle/…)는 아래 `UNSUBSCRIBE_URL`에 넣습니다 (메일 하단에 표시됨)
+### 3. 구독 신청 받기 — Tally + 구글 시트 (15분)
+https://tally.so 에서 폼 2개를 만듭니다.
+
+**① 구독 폼**
+- 질문: *Email* 블록 하나 (질문 제목은 `이메일`), 필수
+- 체크박스: 개인정보 수집·이용 동의 (필수) — 수집 항목: 이메일 / 목적: 배경화면 발송 / 보유기간: 서비스 종료 후 파기
+- 게시(Publish) → *Integrations* 탭 → **Google Sheets 연결** → 새 스프레드시트가 자동 생성됨
+
+**② 수신거부 폼**
+- 질문: *Email* 블록 하나 (제목 `이메일`)
+- 게시 → Integrations → Google Sheets 연결 (Tally는 폼마다 시트가 따로 생깁니다)
+- 이 폼의 공유 링크(`tally.so/r/…`)가 아래 `UNSUBSCRIBE_URL`이 됩니다 (메일 하단에 표시됨)
+
+> 스크립트는 시트에서 이메일 형식 값이 가장 많은 `이메일` 열을 자동으로 고릅니다.
+> 동의 체크박스 열 이름에 '이메일'이 들어가도 괜찮습니다.
+> 테스트로 두 폼에 각각 한 번씩 응답해서 시트에 행이 생기는지 확인하세요.
 
 **시트를 스크립트가 읽게 하기 (서비스 계정)**
 1. https://console.cloud.google.com → 새 프로젝트 → *Google Sheets API* 사용 설정
 2. IAM > 서비스 계정 만들기 → 키 > JSON 키 다운로드
-3. 스프레드시트 공유 버튼 → 서비스 계정 이메일(`...@...iam.gserviceaccount.com`)을 **뷰어**로 추가
-4. 시트 ID = URL의 `/d/` 와 `/edit` 사이 문자열
+3. **두 스프레드시트 모두** 공유 버튼 → 서비스 계정 이메일(`...@...iam.gserviceaccount.com`)을 **뷰어**로 추가
+4. 시트 ID = URL의 `/d/` 와 `/edit` 사이 문자열 (구독 시트, 수신거부 시트 각각)
 
 > 시트 연동이 번거로우면 `subscribers.csv`(첫 줄 `이메일 주소`)에 직접 적어서 커밋해도 됩니다.
 > 이때는 반드시 **비공개(private) 저장소**를 쓰세요.
@@ -59,9 +69,11 @@ python send_daily.py --check
 | Secret | `SMTP_USER` | 보내는 Gmail 주소 |
 | Secret | `SMTP_PASSWORD` | 앱 비밀번호 16자리 (공백 없이) |
 | Secret | `FROM_EMAIL` | 보내는 Gmail 주소 |
-| Secret | `SHEET_ID` | 스프레드시트 ID |
+| Secret | `SHEET_ID` | 구독 폼 시트 ID |
+| Secret | `UNSUBSCRIBE_SHEET_ID` | 수신거부 폼 시트 ID |
 | Secret | `GOOGLE_SERVICE_ACCOUNT_JSON` | JSON 키 파일 내용 전체 |
-| Variable | `UNSUBSCRIBE_URL` | 수신거부 폼 링크 |
+| Variable | `UNSUBSCRIBE_URL` | 수신거부 Tally 폼 링크 |
+| Variable | `EMAIL_COLUMN` | (선택) 이메일 열 자동 인식이 틀릴 때만, 열 제목 그대로 |
 | Variable | `SERVICE_NAME` | (선택) 서비스 이름. 기본 `12월의 배경화면` |
 | Variable | `FROM_NAME` | (선택) 보낸사람 표시 이름 |
 

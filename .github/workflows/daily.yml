@@ -45,9 +45,11 @@ jobs:
           SERVICE_NAME: ${{ vars.SERVICE_NAME || '12월의 배경화면' }}
           UNSUBSCRIBE_URL: ${{ vars.UNSUBSCRIBE_URL }}
           SHEET_ID: ${{ secrets.SHEET_ID }}
+          UNSUBSCRIBE_SHEET_ID: ${{ secrets.UNSUBSCRIBE_SHEET_ID }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
-          SUBSCRIBE_TAB: ${{ vars.SUBSCRIBE_TAB || '구독' }}
-          UNSUBSCRIBE_TAB: ${{ vars.UNSUBSCRIBE_TAB || '수신거부' }}
+          SUBSCRIBE_TAB: ${{ vars.SUBSCRIBE_TAB }}
+          UNSUBSCRIBE_TAB: ${{ vars.UNSUBSCRIBE_TAB }}
+          EMAIL_COLUMN: ${{ vars.EMAIL_COLUMN }}
           TEST_TO: ${{ inputs.test_to }}
           TARGET_DATE: ${{ inputs.date }}
         run: python send_daily.py

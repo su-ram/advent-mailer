@@ -84,21 +84,38 @@ def make_preview(path: Path) -> bytes:
 
 
 # ---------------------------------------------------------------- 구독자
+def _is_email(v: str) -> bool:
+    v = v.strip()
+    return " " not in v and v.count("@") == 1 and "." in v.split("@")[-1]
+
+
 def _emails_from_rows(rows: list[list[str]]) -> list[str]:
-    """첫 행에서 '이메일'/'email' 컬럼을 찾아 주소 목록을 뽑는다 (구글폼 응답 시트 그대로 사용 가능)."""
+    """응답 시트에서 이메일 컬럼을 찾아 주소 목록을 뽑는다.
+    Tally/구글폼 시트를 그대로 쓸 수 있게, 헤더에 '이메일/email/메일'이 들어간 컬럼 중
+    실제 이메일 값이 가장 많은 컬럼을 고른다. (헤더로 못 찾으면 값만 보고 고름)
+    EMAIL_COLUMN 환경변수로 헤더 이름을 직접 지정할 수도 있다."""
     if not rows:
         return []
     header = [h.strip().lower() for h in rows[0]]
-    col = next((i for i, h in enumerate(header) if "email" in h or "이메일" in h or "메일" in h), None)
-    if col is None:
-        raise SystemExit(f"이메일 컬럼을 찾지 못했습니다. 헤더: {rows[0]}")
-    out = []
-    for r in rows[1:]:
-        if col < len(r):
-            e = r[col].strip().lower()
-            if "@" in e and "." in e.split("@")[-1]:
-                out.append(e)
-    return out
+    body = rows[1:]
+
+    def score(i: int) -> int:
+        return sum(1 for r in body if i < len(r) and _is_email(r[i]))
+
+    forced = os.getenv("EMAIL_COLUMN", "").strip().lower()
+    if forced:
+        if forced not in header:
+            raise SystemExit(f"EMAIL_COLUMN '{forced}' 컬럼이 없습니다. 헤더: {rows[0]}")
+        col = header.index(forced)
+    else:
+        named = [i for i, h in enumerate(header) if "email" in h or "이메일" in h or "메일" in h]
+        candidates = named or list(range(len(header)))
+        col = max(candidates, key=score, default=None)
+        if col is None or (not named and score(col) == 0):
+            if not body:
+                return []
+            raise SystemExit(f"이메일 컬럼을 찾지 못했습니다. 헤더: {rows[0]}")
+    return [r[col].strip().lower() for r in body if col < len(r) and _is_email(r[col])]
 
 
 def _read_csv(path: Path) -> list[list[str]]:
@@ -113,13 +130,29 @@ def load_subscribers() -> list[str]:
     if sheet_id:
         import gspread  # 구글 시트 사용할 때만 필요
 
-        creds = json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
-        sh = gspread.service_account_from_dict(creds).open_by_key(sheet_id)
-        subs = _emails_from_rows(sh.worksheet(os.getenv("SUBSCRIBE_TAB", "구독")).get_all_values())
-        unsub_tab = os.getenv("UNSUBSCRIBE_TAB", "수신거부")
-        try:
-            unsubs = _emails_from_rows(sh.worksheet(unsub_tab).get_all_values())
-        except gspread.WorksheetNotFound:
+        gc = gspread.service_account_from_dict(json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"]))
+
+        def read_tab(spreadsheet_id: str, tab: str) -> list[list[str]]:
+            """tab을 비우면 첫 번째 탭을 읽는다 (Tally가 만든 시트는 탭이 하나)."""
+            sh = gc.open_by_key(spreadsheet_id)
+            ws = sh.worksheet(tab) if tab else sh.sheet1
+            return ws.get_all_values()
+
+        subs = _emails_from_rows(read_tab(sheet_id, os.getenv("SUBSCRIBE_TAB", "")))
+
+        # 수신거부: Tally는 폼마다 시트가 따로 생기므로 별도 ID. 비우면 같은 시트의 탭에서 찾음.
+        unsub_id = os.getenv("UNSUBSCRIBE_SHEET_ID") or ""
+        unsub_tab = os.getenv("UNSUBSCRIBE_TAB", "")
+        if unsub_id:
+            unsubs = _emails_from_rows(read_tab(unsub_id, unsub_tab))
+        elif unsub_tab:
+            try:
+                unsubs = _emails_from_rows(read_tab(sheet_id, unsub_tab))
+            except gspread.WorksheetNotFound:
+                print(f"⚠ 수신거부 탭 '{unsub_tab}'을 찾지 못해 수신거부 없이 진행합니다.")
+                unsubs = []
+        else:
+            print("⚠ 수신거부 시트가 설정되지 않았습니다 (UNSUBSCRIBE_SHEET_ID).")
             unsubs = []
     else:
         subs = _emails_from_rows(_read_csv(ROOT / "subscribers.csv"))
