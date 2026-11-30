@@ -12,11 +12,8 @@
     day_src        "Day 1 / 31" 필기체 이미지 (fonts/ 폰트로 매일 자동 생성)
     day_width      그 이미지의 표시 너비(px)   day_label   "Day 1 / 31" 글자
 
-  이미지 배치 (자동)
-    rows   줄 목록. 각 줄의 cells 는 칸 목록이고, 칸마다 w(너비 %)와 src(이미지)가 있습니다.
-           이미지 비율에 맞춰 같은 줄은 높이가 같고 가로를 꽉 채웁니다.
-           마지막 줄이 모자라면 가운데 정렬용 빈 칸(src 없음)이 양옆에 들어갑니다.
-    한 줄에 몇 장 들어갈지는 ROW_TARGET 변수 (기본 1.1, 클수록 한 줄에 더 많이)
+  이미지 반복: images 섹션 안에서 src(이미지), width(원본 가로 px), index(1, 2, 3...) 사용
+  원본 크기 그대로 가로로 나열하고, 화면 폭을 넘으면 자동 줄바꿈 (화면보다 큰 이미지는 화면 폭에 맞춤)
 
   메일 앱 호환을 위해 CSS는 style 태그 대신 style="" 속성(인라인)으로 쓰는 게 안전합니다.
 -->
@@ -27,17 +24,7 @@
 
   <img src="{{day_src}}" width="{{day_width}}" alt="{{day_label}}" style="display:block;margin:0 auto 20px;border:0;max-width:100%;height:auto">
 
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:760px;margin:0 auto">
-    {{#rows}}
-    <tr><td style="padding:0">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed"><tr>
-      {{#cells}}
-        <td width="{{w}}%" valign="top" style="width:{{w}}%;padding:3px">{{#src}}<img src="{{src}}" alt="{{day_label}} {{index}}" width="100%" style="display:block;width:100%;height:auto;border:0;border-radius:8px">{{/src}}</td>
-      {{/cells}}
-      </tr></table>
-    </td></tr>
-    {{/rows}}
-  </table>
+  <div style="font-size:0;line-height:0;text-align:center">{{#images}}<img src="{{src}}" width="{{width}}" alt="{{day_label}} {{index}}" style="display:inline-block;vertical-align:top;margin:4px;border:0;max-width:100%;max-width:calc(100% - 8px);height:auto">{{/images}}</div>
 
 </td></tr>
 </table>
