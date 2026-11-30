@@ -406,6 +406,13 @@ def main() -> int:
     imgs = find_images(d)
     if not imgs:
         print(f"✗ images/{d:%m-%d}/ 폴더에 이미지가 없습니다.", file=sys.stderr)
+        folder = IMAGES_DIR / f"{d:%m-%d}"
+        others = [p.name for p in folder.iterdir() if p.name != ".gitkeep"] if folder.is_dir() else []
+        if others:
+            print(f"  폴더 안 파일(지원 형식 아님): {others} — jpg/jpeg/png/webp만 보낼 수 있어요", file=sys.stderr)
+        if os.getenv("GITHUB_SHA"):
+            print(f"  실행 커밋: {os.environ['GITHUB_SHA'][:7]} — 이미지를 올린 뒤라면 Re-run 말고 Run workflow로 새로 실행하세요",
+                  file=sys.stderr)
         return 1
     total_mb = sum(p.stat().st_size for p in imgs) / 1024 / 1024
     if total_mb > MAX_DAY_MB:
