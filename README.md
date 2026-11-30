@@ -11,7 +11,6 @@ templates/subject.txt            ← 메일 제목
 templates/email.txt              ← 텍스트 전용 메일 앱용 본문
 send_daily.py                    ← 발송 스크립트
 .github/workflows/daily.yml      ← 매일 06:40 KST 자동 실행
-sent_log/                        ← 날짜별 발송 완료 주소 (재실행 시 중복 발송 방지)
 ```
 
 메일 구성: 본문에 미리보기(가벼운 버전), **첨부파일로 원본 화질**. 구독자는 첨부를 눌러 저장하면 됩니다.
@@ -70,7 +69,6 @@ https://tally.so 에서 구독 폼을 만듭니다. 스크립트가 **Tally API�
 | Variable | `SERVICE_NAME` | (선택) 서비스 이름. 기본 `12월의 배경화면` |
 | Variable | `FROM_NAME` | (선택) 보낸사람 표시 이름 |
 
-3. Settings > Actions > General > Workflow permissions → **Read and write** (발송 로그 커밋용)
 
 ### 5. 테스트 발송 (5분)
 Actions 탭 > daily-wallpaper > **Run workflow**
@@ -103,7 +101,7 @@ python send_daily.py --preview --date 2026-12-01   # → preview/12-01.html
 ## 운영 중 참고
 
 - **이미지 교체**: `images/12-15/` 폴더 내용을 바꿔서 push하면 그날 발송에 반영
-- **발송 실패 시**: Actions 탭에서 해당 실행 *Re-run* → `sent_log`에 기록된 사람은 건너뛰고 나머지만 발송
+- **발송 실패 시**: Actions에서 *Run workflow*로 `date`를 넣어 다시 실행. 이미 받은 사람에게도 **다시 발송**되니 주의
 - **놓친 날 수동 발송**: Run workflow에서 `test_to`는 비우고 `date`만 입력 (전체 구독자에게 발송됨)
 - **12월 이후**: 스크립트가 기간 밖이면 자동으로 아무것도 안 보냄. 기간은 `START_DATE`/`END_DATE` 환경변수로 변경 가능
 

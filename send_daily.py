@@ -37,7 +37,6 @@ from PIL import Image, ImageOps
 
 ROOT = Path(__file__).resolve().parent
 IMAGES_DIR = ROOT / "images"
-SENT_DIR = ROOT / "sent_log"
 KST = ZoneInfo("Asia/Seoul")
 IMAGE_EXTS = {".jpg": ("image", "jpeg"), ".jpeg": ("image", "jpeg"),
               ".png": ("image", "png"), ".webp": ("image", "webp")}
@@ -486,16 +485,7 @@ def main() -> int:
         print(f"미리보기: {out.relative_to(ROOT)} (브라우저로 여세요)")
         return 0
 
-    if args.to:
-        recipients, log_path = [args.to.strip()], None
-    else:
-        recipients = load_subscribers()
-        SENT_DIR.mkdir(exist_ok=True)
-        log_path = SENT_DIR / f"{d.isoformat()}.txt"
-        already = set(log_path.read_text().split()) if log_path.exists() else set()
-        if already:
-            print(f"이미 보낸 {len(already)}명은 건너뜀 (재실행)")
-        recipients = [e for e in recipients if e not in already]
+    recipients = [args.to.strip()] if args.to else load_subscribers()
 
     print(f"{d} | {len(imgs)}장 ({', '.join(p.name for p in imgs)}) {total_mb:.1f}MB | 대상 {len(recipients)}명")
     if len(recipients) > 450 and os.getenv("SMTP_HOST", "smtp.gmail.com") == "smtp.gmail.com":
@@ -529,15 +519,12 @@ def main() -> int:
             try:
                 mailer.send(build_message(d, imgs, previews, to, caption))
                 ok += 1
-                if log_path:
-                    with log_path.open("a") as f:
-                        f.write(to + "\n")
                 print(f"  [{i}/{len(recipients)}] ✓ {to}")
             except smtplib.SMTPRecipientsRefused:
                 failed.append(to)
                 print(f"  [{i}/{len(recipients)}] ✗ {to} (주소 거부)")
             except smtplib.SMTPDataError as e:
-                # 한도 초과 등 — 더 보내도 실패하므로 중단. 다음 실행 때 남은 사람부터 이어서 보냄.
+                # 한도 초과 등 — 더 보내도 실패하므로 중단.
                 print(f"  ✗ SMTP 오류로 중단: {e}", file=sys.stderr)
                 failed.extend(recipients[i - 1:])
                 break
