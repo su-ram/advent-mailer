@@ -221,6 +221,7 @@ def template_context(d: date, n_images: int, caption: dict) -> dict:
         "weekday": "월화수목금토일"[d.weekday()],
         "title": (caption.get("title") or "").strip() or f"{d.month}월 {d.day}일의 배경화면",
         "message": (caption.get("message") or "").strip(),
+        "day_label": f"Day {(d - START_DATE).days + 1} / {(END_DATE - START_DATE).days + 1}",
         "image_count": n_images,
         "multiple": n_images > 1,
     }
@@ -228,6 +229,25 @@ def template_context(d: date, n_images: int, caption: dict) -> dict:
 
 def _tpl(name: str) -> str:
     return (TEMPLATES_DIR / name).read_text(encoding="utf-8")
+
+
+SCRIPT_FONT = ROOT / os.getenv("SCRIPT_FONT", "fonts/GreatVibes-Regular.woff")
+SCRIPT_COLOR = os.getenv("SCRIPT_COLOR", "#2b2b2b")
+
+
+def make_script_image(text: str, px: int = 54) -> tuple[bytes, int]:
+    """필기체 글자를 투명 PNG로 그린다 (메일 앱은 웹폰트를 못 쓰므로 이미지로).
+    레티나용으로 3배 크기로 그리고, 표시 너비(px)를 함께 돌려준다."""
+    from PIL import ImageDraw, ImageFont
+    scale = 3
+    font = ImageFont.truetype(str(SCRIPT_FONT), px * scale)
+    l, t, r, b = ImageDraw.Draw(Image.new("L", (1, 1))).textbbox((0, 0), text, font=font)
+    pad = 6 * scale
+    im = Image.new("RGBA", (r - l + pad * 2, b - t + pad * 2), (0, 0, 0, 0))
+    ImageDraw.Draw(im).text((pad - l, pad - t), text, font=font, fill=SCRIPT_COLOR)
+    buf = io.BytesIO()
+    im.save(buf, "PNG", optimize=True)
+    return buf.getvalue(), im.width // scale
 
 
 def render_parts(ctx: dict, image_srcs: list[str]) -> tuple[str, str, str]:
@@ -243,6 +263,9 @@ def render_parts(ctx: dict, image_srcs: list[str]) -> tuple[str, str, str]:
 def build_message(d: date, imgs: list[Path], previews: list[bytes], to: str, caption: dict) -> EmailMessage:
     ctx = template_context(d, len(imgs), caption)
     cids = [make_msgid(domain="wallpaper.local") for _ in imgs]
+    day_png, day_w = make_script_image(ctx["day_label"])
+    day_cid = make_msgid(domain="wallpaper.local")
+    ctx.update(day_src=f"cid:{day_cid[1:-1]}", day_width=day_w)
     subject, text, body = render_parts(ctx, [f"cid:{c[1:-1]}" for c in cids])
 
     msg = EmailMessage()
@@ -255,6 +278,7 @@ def build_message(d: date, imgs: list[Path], previews: list[bytes], to: str, cap
     msg.set_content(text)
     msg.add_alternative(body, subtype="html")
     html_part = msg.get_payload()[1]
+    html_part.add_related(day_png, "image", "png", cid=day_cid)
     for prev, c in zip(previews, cids):
         html_part.add_related(prev, "image", "jpeg", cid=c)
 
@@ -272,6 +296,8 @@ def write_preview(d: date, imgs: list[Path], previews: list[bytes], caption: dic
     import base64
     ctx = template_context(d, len(imgs), caption)
     srcs = ["data:image/jpeg;base64," + base64.b64encode(p).decode() for p in previews]
+    day_png, day_w = make_script_image(ctx["day_label"])
+    ctx.update(day_src="data:image/png;base64," + base64.b64encode(day_png).decode(), day_width=day_w)
     subject, _, body = render_parts(ctx, srcs)
     banner = (f'<div style="font:13px sans-serif;background:#222;color:#fff;padding:8px 12px">'
               f'제목: {html.escape(subject)}</div>')

@@ -1,1 +1,1 @@
-DAY {{day}} / {{total_days}}
+{{day_label}}

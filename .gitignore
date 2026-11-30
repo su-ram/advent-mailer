@@ -1,7 +1,8 @@
-__pycache__/
+
 *.pyc
-.venv/
-preview_*.eml
 *service_account*.json
 .env
+.venv/
+__pycache__/
 preview/
+preview_*.eml

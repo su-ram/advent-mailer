@@ -10,6 +10,8 @@
     {{title}}          captions.csv의 title (없으면 "12월 1일의 배경화면")
     {{message}}        captions.csv의 message
     {{image_count}}    그날 이미지 장수
+    {{day_src}}        "Day 1 / 31" 필기체 이미지 (fonts/ 폰트로 매일 자동 생성)
+    {{day_width}}      그 이미지의 표시 너비(px)    {{day_label}}  "Day 1 / 31" 글자
 
   조건 / 반복
     {{#message}} ... {{/message}}     message가 있을 때만 표시
@@ -20,15 +22,18 @@
   메일 앱 호환을 위해 CSS는 <style> 대신 style="" 속성(인라인)으로 쓰는 게 안전합니다.
 -->
 <html>
-<body style="margin:0;background:#f4f4f4">
-<div style="max-width:420px;margin:0 auto;padding:24px 16px;font-family:-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;text-align:center">
+<body style="margin:0;padding:0;background:#FDFBF4">
+<!-- Gmail은 body 배경을 지우므로 표 전체에 배경색을 한 번 더 지정 -->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FDFBF4" style="background:#FDFBF4">
+<tr><td align="center" style="padding:28px 16px 24px">
 
-  <p style="margin:8px 0 24px;font-size:32px;font-weight:700;letter-spacing:3px;color:#222">DAY {{day}} / {{total_days}}</p>
+  <img src="{{day_src}}" width="{{day_width}}" alt="{{day_label}}" style="display:block;margin:0 auto 20px;border:0;max-width:100%;height:auto">
 
   {{#images}}
-  <img src="{{src}}" alt="DAY {{day}} {{index}}" style="width:100%;max-width:360px;border-radius:16px;display:block;margin:0 auto 16px">
+  <img src="{{src}}" alt="{{day_label}} {{index}}" style="width:100%;max-width:360px;border-radius:16px;display:block;margin:0 auto 16px">
   {{/images}}
 
-</div>
+</td></tr>
+</table>
 </body>
 </html>
