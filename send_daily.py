@@ -73,14 +73,24 @@ def load_captions() -> dict[str, dict]:
         return {row["date"].strip(): row for row in csv.DictReader(f) if row.get("date")}
 
 
-def make_preview(path: Path) -> bytes:
-    """메일 본문용 미리보기 (가볍게). 원본은 첨부로 따로 보낸다."""
+INLINE_ORIGINAL_MAX_MB = 1.5   # 이보다 작은 원본은 본문에도 원본 그대로
+INLINE_BUDGET_MB = 10          # 하루 원본 합계가 이 이하일 때만 원본 그대로 넣음 (메일 25MB 한도)
+
+
+def make_preview(path: Path, allow_original: bool = True) -> tuple[bytes, str]:
+    """메일 본문용 이미지 → (bytes, 'jpeg'|'png').
+    작은 원본은 화질 그대로 쓰고, 큰 이미지는 너비 1080px 고화질 JPEG로 줄인다. 비율은 항상 원본 그대로."""
     with Image.open(path) as im:
+        fmt = (im.format or "").upper()
+        rotated = im.getexif().get(0x0112, 1) not in (1, None)   # EXIF 회전 정보가 있으면 다시 저장
+        small = path.stat().st_size <= INLINE_ORIGINAL_MAX_MB * 1024 * 1024
+        if allow_original and small and not rotated and fmt in ("JPEG", "PNG"):
+            return path.read_bytes(), fmt.lower()
         im = ImageOps.exif_transpose(im).convert("RGB")
-        im.thumbnail((720, 1600))
+        im.thumbnail((1080, 4000))
         buf = io.BytesIO()
-        im.save(buf, "JPEG", quality=82, optimize=True)
-        return buf.getvalue()
+        im.save(buf, "JPEG", quality=90, optimize=True)
+        return buf.getvalue(), "jpeg"
 
 
 # ---------------------------------------------------------------- 구독자
@@ -267,7 +277,7 @@ def render_parts(ctx: dict, image_srcs: list[str]) -> tuple[str, str, str]:
     return subject, text, body
 
 
-def build_message(d: date, imgs: list[Path], previews: list[bytes], to: str, caption: dict) -> EmailMessage:
+def build_message(d: date, imgs: list[Path], previews: list[tuple[bytes, str]], to: str, caption: dict) -> EmailMessage:
     ctx = template_context(d, len(imgs), caption)
     cids = [make_msgid(domain="wallpaper.local") for _ in imgs]
     day_png, day_w = make_script_image(ctx["day_label"])
@@ -286,8 +296,8 @@ def build_message(d: date, imgs: list[Path], previews: list[bytes], to: str, cap
     msg.add_alternative(body, subtype="html")
     html_part = msg.get_payload()[1]
     html_part.add_related(day_png, "image", "png", cid=day_cid)
-    for prev, c in zip(previews, cids):
-        html_part.add_related(prev, "image", "jpeg", cid=c)
+    for (prev, sub), c in zip(previews, cids):
+        html_part.add_related(prev, "image", sub, cid=c)
 
     n = len(imgs)
     for i, img in enumerate(imgs, 1):
@@ -298,11 +308,11 @@ def build_message(d: date, imgs: list[Path], previews: list[bytes], to: str, cap
     return msg
 
 
-def write_preview(d: date, imgs: list[Path], previews: list[bytes], caption: dict) -> Path:
+def write_preview(d: date, imgs: list[Path], previews: list[tuple[bytes, str]], caption: dict) -> Path:
     """브라우저로 열어볼 수 있는 미리보기 HTML (이미지 내장)."""
     import base64
     ctx = template_context(d, len(imgs), caption)
-    srcs = ["data:image/jpeg;base64," + base64.b64encode(p).decode() for p in previews]
+    srcs = [f"data:image/{sub};base64," + base64.b64encode(b).decode() for b, sub in previews]
     day_png, day_w = make_script_image(ctx["day_label"])
     ctx.update(day_src="data:image/png;base64," + base64.b64encode(day_png).decode(), day_width=day_w)
     subject, _, body = render_parts(ctx, srcs)
@@ -506,7 +516,8 @@ def main() -> int:
         return 1
 
     caption = load_captions().get(f"{d:%m-%d}", {})
-    previews = [make_preview(p) for p in imgs]
+    allow_original = total_mb <= INLINE_BUDGET_MB
+    previews = [make_preview(p, allow_original) for p in imgs]
 
     if args.preview:
         out = write_preview(d, imgs, previews, caption)
