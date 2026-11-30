@@ -283,24 +283,84 @@ def write_preview(d: date, imgs: list[Path], previews: list[bytes], caption: dic
     return out
 
 
+class SMTPSetupError(Exception):
+    pass
+
+
 class Mailer:
     """SMTP 연결을 재사용하고, 끊기면 한 번 재연결한다."""
 
     def __init__(self):
-        self.host = os.getenv("SMTP_HOST", "smtp.gmail.com")
-        self.port = int(os.getenv("SMTP_PORT", "465"))
-        self.user = os.environ["SMTP_USER"]
-        self.password = os.environ["SMTP_PASSWORD"]
+        self.host = (os.getenv("SMTP_HOST") or "smtp.gmail.com").strip()
+        self.port = int(os.getenv("SMTP_PORT") or "465")
+        self.user = (os.getenv("SMTP_USER") or "").strip()
+        # 구글 앱 비밀번호는 'abcd efgh ijkl mnop'처럼 보이지만 공백 없이 써야 함
+        self.password = re.sub(r"\s+", "", os.getenv("SMTP_PASSWORD") or "")
         self.conn: smtplib.SMTP | None = None
+        self._check_settings()
+
+    def _check_settings(self):
+        problems = []
+        if not self.user:
+            problems.append("SMTP_USER가 비어 있습니다 (Secrets 이름 오타 확인)")
+        elif "@" not in self.user:
+            problems.append(f"SMTP_USER가 이메일 주소 형식이 아닙니다 ({len(self.user)}자)")
+        if not self.password:
+            problems.append("SMTP_PASSWORD가 비어 있습니다 (Secrets 이름 오타 확인)")
+        elif not self.password.isascii():
+            problems.append("SMTP_PASSWORD에 영문/숫자 외 문자가 있습니다 (한글 입력 상태로 붙여넣었는지 확인)")
+        elif self.host == "smtp.gmail.com" and len(self.password) != 16:
+            problems.append(f"Gmail 앱 비밀번호는 16자인데 {len(self.password)}자입니다 "
+                            "(구글 계정 로그인 비밀번호가 아니라 '앱 비밀번호'를 넣어야 합니다)")
+        if not os.getenv("FROM_EMAIL"):
+            problems.append("FROM_EMAIL이 비어 있습니다")
+        masked = self.user[:2] + "***@" + self.user.split("@")[-1] if "@" in self.user else "(없음)"
+        print(f"SMTP 설정: {self.host}:{self.port} / 계정 {masked} / 비밀번호 {len(self.password)}자")
+        if problems:
+            raise SMTPSetupError("\n".join("  - " + p for p in problems))
+
+    def _open(self, port: int):
+        ctx = ssl.create_default_context()
+        if port == 465:
+            conn = smtplib.SMTP_SSL(self.host, port, context=ctx, timeout=60)
+        else:
+            conn = smtplib.SMTP(self.host, port, timeout=60)
+            conn.starttls(context=ctx)
+        conn.login(self.user, self.password)
+        return conn
 
     def connect(self):
-        ctx = ssl.create_default_context()
-        if self.port == 465:
-            self.conn = smtplib.SMTP_SSL(self.host, self.port, context=ctx, timeout=60)
-        else:
-            self.conn = smtplib.SMTP(self.host, self.port, timeout=60)
-            self.conn.starttls(context=ctx)
-        self.conn.login(self.user, self.password)
+        try:
+            self.conn = self._open(self.port)
+            return
+        except smtplib.SMTPAuthenticationError as e:
+            raise SMTPSetupError(self._auth_hint(e)) from None
+        except (smtplib.SMTPServerDisconnected, ConnectionError, OSError) as e:
+            first = e
+        # Gmail은 465가 막히면 587(STARTTLS)로 재시도
+        alt = 587 if self.port == 465 else None
+        if alt:
+            print(f"  {self.port} 포트 로그인 실패({first.__class__.__name__}) → {alt} 포트로 재시도")
+            try:
+                self.conn = self._open(alt)
+                self.port = alt
+                return
+            except smtplib.SMTPAuthenticationError as e:
+                raise SMTPSetupError(self._auth_hint(e)) from None
+            except (smtplib.SMTPServerDisconnected, ConnectionError, OSError) as e:
+                first = e
+        raise SMTPSetupError(
+            f"  - SMTP 서버가 로그인 중 연결을 끊었습니다 ({first})\n"
+            "  - 대부분 비밀번호 문제입니다: 2단계 인증을 켠 계정에서 만든 '앱 비밀번호'인지,\n"
+            "    SMTP_USER가 그 앱 비밀번호를 만든 계정과 같은 주소인지 확인하세요\n"
+            "  - 회사/학교(Workspace) 계정이면 관리자가 SMTP를 막았을 수 있습니다 → 개인 Gmail로 시도")
+
+    @staticmethod
+    def _auth_hint(e: smtplib.SMTPAuthenticationError) -> str:
+        msg = e.smtp_error.decode(errors="ignore") if isinstance(e.smtp_error, bytes) else str(e.smtp_error)
+        return (f"  - 로그인 거부 ({e.smtp_code}): {msg.strip()}\n"
+                "  - Gmail이면 https://myaccount.google.com/apppasswords 에서 앱 비밀번호를 새로 만들어\n"
+                "    SMTP_PASSWORD에 다시 넣으세요 (SMTP_USER는 그 계정 주소)")
 
     def send(self, msg: EmailMessage):
         if self.conn is None:
@@ -425,8 +485,19 @@ def main() -> int:
         print(f"미리보기 메일 저장: {out.name} (메일 앱으로 열어보세요)")
         return 0
 
+    if not recipients:
+        print("보낼 대상이 없습니다.")
+        return 0
+
     interval = float(os.getenv("SEND_INTERVAL", "1.0"))
-    mailer, ok, failed = Mailer(), 0, []
+    try:
+        mailer = Mailer()
+        mailer.connect()  # 보내기 전에 로그인부터 확인
+    except SMTPSetupError as e:
+        print("✗ 메일 서버 로그인 실패\n" + str(e), file=sys.stderr)
+        return 1
+    print("  로그인 성공")
+    ok, failed = 0, []
     try:
         for i, to in enumerate(recipients, 1):
             try:
