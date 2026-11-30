@@ -2,8 +2,10 @@
 """
 12월 모바일 배경화면 데일리 메일 발송기
 
-images/MM-DD.(jpg|png|webp) 중 오늘(KST) 날짜에 해당하는 이미지를
+images/MM-DD/ 폴더 안의 이미지(jpg|png|webp, 여러 장 가능)를 오늘(KST) 날짜에 맞춰
 구독자 전원에게 보낸다. 본문에는 미리보기, 첨부파일에는 원본 화질.
+폴더 안 파일은 파일명 순서대로 보낸다 (01.jpg, 02.jpg ... 처럼 이름 붙이면 순서 지정 가능).
+하루치 원본 합계는 20MB 이하로 (Gmail 메일 1통 한도 25MB).
 
 사용법
   python send_daily.py --check                  # 12/1~12/31 이미지 점검
@@ -45,15 +47,21 @@ SERVICE_NAME = os.getenv("SERVICE_NAME", "12월의 배경화면")
 
 
 # ---------------------------------------------------------------- 이미지
-def find_image(d: date) -> Path | None:
-    """images/12-01.jpg, 12-01.PNG 등 확장자 대소문자 무관하게 찾는다."""
+MAX_DAY_MB = 20
+
+
+def find_images(d: date) -> list[Path]:
+    """images/12-01/ 폴더 안 이미지를 파일명 순으로. (images/12-01.jpg 단일 파일도 호환)"""
     stem = f"{d:%m-%d}"
-    if not IMAGES_DIR.exists():
-        return None
-    for p in sorted(IMAGES_DIR.iterdir()):
-        if p.stem == stem and p.suffix.lower() in IMAGE_EXTS:
-            return p
-    return None
+    folder = IMAGES_DIR / stem
+    if folder.is_dir():
+        return sorted((p for p in folder.iterdir()
+                       if p.is_file() and p.suffix.lower() in IMAGE_EXTS and not p.name.startswith(".")),
+                      key=lambda p: p.name.lower())
+    if IMAGES_DIR.exists():
+        return [p for p in sorted(IMAGES_DIR.iterdir())
+                if p.is_file() and p.stem == stem and p.suffix.lower() in IMAGE_EXTS]
+    return []
 
 
 def load_captions() -> dict[str, dict]:
@@ -127,7 +135,7 @@ def load_subscribers() -> list[str]:
 
 
 # ---------------------------------------------------------------- 메일
-def build_message(d: date, img: Path, preview: bytes, to: str, caption: dict) -> EmailMessage:
+def build_message(d: date, imgs: list[Path], previews: list[bytes], to: str, caption: dict) -> EmailMessage:
     day_no = (d - START_DATE).days + 1
     title = (caption.get("title") or "").strip() or f"{d.month}월 {d.day}일의 배경화면"
     note = (caption.get("message") or "").strip()
@@ -142,12 +150,19 @@ def build_message(d: date, img: Path, preview: bytes, to: str, caption: dict) ->
     if unsub_url:
         msg["List-Unsubscribe"] = f"<{unsub_url}>"
 
+    n = len(imgs)
+    count_txt = f"{n}장" if n > 1 else ""
     text = (f"{title}\n\n{note}\n\n"
-            "첨부된 이미지를 저장해서 배경화면으로 설정하세요.\n"
+            f"첨부된 이미지{(' ' + count_txt) if count_txt else ''}를 저장해서 배경화면으로 설정하세요.\n"
             + (f"\n수신거부: {unsub_url}\n" if unsub_url else ""))
     msg.set_content(text)
 
-    cid = make_msgid(domain="wallpaper.local")
+    cids = [make_msgid(domain="wallpaper.local") for _ in imgs]
+    imgs_html = "\n".join(
+        f'<img src="cid:{c[1:-1]}" alt="{html.escape(title)} {i}" '
+        f'style="width:100%;max-width:360px;border-radius:16px;display:block;margin:0 auto 16px">'
+        for i, c in enumerate(cids, 1))
+    count_html = f"<b>{n}장</b>의 " if n > 1 else ""
     note_html = f'<p style="margin:0 0 16px;color:#555;line-height:1.6">{html.escape(note)}</p>' if note else ""
     unsub_html = (f'<a href="{html.escape(unsub_url)}" style="color:#999">수신거부</a>' if unsub_url else "")
     body = f"""<!doctype html><html><body style="margin:0;background:#f4f4f4">
@@ -155,18 +170,22 @@ def build_message(d: date, img: Path, preview: bytes, to: str, caption: dict) ->
   <p style="margin:0 0 4px;font-size:12px;letter-spacing:2px;color:#999">DAY {day_no} / {(END_DATE - START_DATE).days + 1}</p>
   <h1 style="margin:0 0 16px;font-size:20px;color:#222">{html.escape(title)}</h1>
   {note_html}
-  <img src="cid:{cid[1:-1]}" alt="{html.escape(title)}" style="width:100%;max-width:360px;border-radius:16px;display:block;margin:0 auto">
-  <p style="margin:20px 0 0;font-size:13px;color:#666;line-height:1.6">
-    원본 화질은 <b>첨부파일</b>을 눌러 저장하세요.<br>저장 후 사진 앱에서 배경화면으로 설정하면 끝!
+  {imgs_html}
+  <p style="margin:4px 0 0;font-size:13px;color:#666;line-height:1.6">
+    {count_html}원본 화질은 <b>첨부파일</b>을 눌러 저장하세요.<br>저장 후 사진 앱에서 배경화면으로 설정하면 끝!
   </p>
   <p style="margin:32px 0 0;font-size:11px;color:#aaa">{html.escape(SERVICE_NAME)} · {unsub_html}</p>
 </div></body></html>"""
     msg.add_alternative(body, subtype="html")
-    msg.get_payload()[1].add_related(preview, "image", "jpeg", cid=cid)
+    html_part = msg.get_payload()[1]
+    for prev, c in zip(previews, cids):
+        html_part.add_related(prev, "image", "jpeg", cid=c)
 
-    maintype, subtype = IMAGE_EXTS[img.suffix.lower()]
-    msg.add_attachment(img.read_bytes(), maintype=maintype, subtype=subtype,
-                       filename=f"wallpaper_{d:%Y%m%d}{img.suffix.lower()}")
+    for i, img in enumerate(imgs, 1):
+        maintype, subtype = IMAGE_EXTS[img.suffix.lower()]
+        suffix = f"_{i:02d}" if n > 1 else ""
+        msg.add_attachment(img.read_bytes(), maintype=maintype, subtype=subtype,
+                           filename=f"wallpaper_{d:%Y%m%d}{suffix}{img.suffix.lower()}")
     return msg
 
 
@@ -213,24 +232,28 @@ def check_all() -> int:
     missing, warnings = [], []
     d = START_DATE
     while d <= END_DATE:
-        img = find_image(d)
-        if not img:
+        imgs = find_images(d)
+        if not imgs:
             missing.append(f"{d:%m-%d}")
         else:
-            mb = img.stat().st_size / 1024 / 1024
-            with Image.open(img) as im:
-                w, h = ImageOps.exif_transpose(im).size
-            flag = []
-            if mb > 10:
-                flag.append(f"용량 큼 {mb:.1f}MB (10MB 이하 권장)")
-            if w > h:
-                flag.append(f"가로 이미지 {w}x{h}")
-            if h < 1600:
-                flag.append(f"해상도 낮음 {w}x{h}")
+            total_mb = 0.0
+            for img in imgs:
+                mb = img.stat().st_size / 1024 / 1024
+                total_mb += mb
+                try:
+                    with Image.open(img) as im:
+                        w, h = ImageOps.exif_transpose(im).size
+                except Exception as e:
+                    warnings.append(f"{d:%m-%d}/{img.name}: 이미지를 열 수 없음 ({e})")
+                    continue
+                if w > h:
+                    warnings.append(f"{d:%m-%d}/{img.name}: 가로 이미지 {w}x{h}")
+                if h < 1600:
+                    warnings.append(f"{d:%m-%d}/{img.name}: 해상도 낮음 {w}x{h}")
+            if total_mb > MAX_DAY_MB:
+                warnings.append(f"{d:%m-%d}: 하루 합계 {total_mb:.1f}MB — {MAX_DAY_MB}MB 이하로 줄여야 발송됨")
             cap = captions.get(f"{d:%m-%d}", {}).get("title", "")
-            print(f"  {d:%m-%d}  {img.name:<14} {w}x{h:<5} {mb:5.1f}MB  {cap}")
-            if flag:
-                warnings.append(f"{d:%m-%d}: " + ", ".join(flag))
+            print(f"  {d:%m-%d}  {len(imgs)}장  {total_mb:5.1f}MB  {cap}")
         d += timedelta(days=1)
     print()
     for w in warnings:
@@ -258,13 +281,17 @@ def main() -> int:
         print(f"{d}: 발송 기간({START_DATE}~{END_DATE})이 아니므로 건너뜀")
         return 0
 
-    img = find_image(d)
-    if not img:
-        print(f"✗ {d:%m-%d} 이미지가 images/ 폴더에 없습니다.", file=sys.stderr)
+    imgs = find_images(d)
+    if not imgs:
+        print(f"✗ images/{d:%m-%d}/ 폴더에 이미지가 없습니다.", file=sys.stderr)
+        return 1
+    total_mb = sum(p.stat().st_size for p in imgs) / 1024 / 1024
+    if total_mb > MAX_DAY_MB:
+        print(f"✗ {d:%m-%d} 이미지 합계 {total_mb:.1f}MB — {MAX_DAY_MB}MB 이하로 줄여주세요.", file=sys.stderr)
         return 1
 
     caption = load_captions().get(f"{d:%m-%d}", {})
-    preview = make_preview(img)
+    previews = [make_preview(p) for p in imgs]
 
     if args.to:
         recipients, log_path = [args.to.strip()], None
@@ -277,7 +304,7 @@ def main() -> int:
             print(f"이미 보낸 {len(already)}명은 건너뜀 (재실행)")
         recipients = [e for e in recipients if e not in already]
 
-    print(f"{d} | {img.name} | 대상 {len(recipients)}명")
+    print(f"{d} | {len(imgs)}장 ({', '.join(p.name for p in imgs)}) {total_mb:.1f}MB | 대상 {len(recipients)}명")
     if len(recipients) > 450 and os.getenv("SMTP_HOST", "smtp.gmail.com") == "smtp.gmail.com":
         print("⚠ Gmail 일일 발송 한도(약 500건)에 가깝습니다. README의 '구독자가 많아지면' 참고.")
     if args.dry_run:
@@ -287,7 +314,7 @@ def main() -> int:
             print(f"  ... 외 {len(recipients) - 20}명")
         out = ROOT / f"preview_{d:%m-%d}.eml"
         os.environ.setdefault("FROM_EMAIL", "preview@example.com")
-        out.write_bytes(bytes(build_message(d, img, preview, "preview@example.com", caption)))
+        out.write_bytes(bytes(build_message(d, imgs, previews, "preview@example.com", caption)))
         print(f"미리보기 메일 저장: {out.name} (메일 앱으로 열어보세요)")
         return 0
 
@@ -296,7 +323,7 @@ def main() -> int:
     try:
         for i, to in enumerate(recipients, 1):
             try:
-                mailer.send(build_message(d, img, preview, to, caption))
+                mailer.send(build_message(d, imgs, previews, to, caption))
                 ok += 1
                 if log_path:
                     with log_path.open("a") as f:
