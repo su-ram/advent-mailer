@@ -4,3 +4,4 @@ __pycache__/
 preview_*.eml
 *service_account*.json
 .env
+preview/

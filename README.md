@@ -6,6 +6,9 @@ GitHub Actions에서 돌아가므로 서버나 켜둔 PC가 필요 없습니다.
 ```
 images/12-01/ ... 12-31/          ← 날짜별 폴더. 안에 이미지 여러 장 (jpg/png/webp)
 captions.csv                     ← (선택) 날짜별 제목·한마디
+templates/email.html             ← 메일 본문 디자인 (HTML)
+templates/subject.txt            ← 메일 제목
+templates/email.txt              ← 텍스트 전용 메일 앱용 본문
 send_daily.py                    ← 발송 스크립트
 .github/workflows/daily.yml      ← 매일 06:40 KST 자동 실행
 sent_log/                        ← 날짜별 발송 완료 주소 (재실행 시 중복 발송 방지)
@@ -84,11 +87,28 @@ Actions 탭 > daily-wallpaper > **Run workflow**
 - `test_to`: 내 이메일, `date`: `2026-12-01` → 나에게만 발송 (로그 기록 안 함)
 - 휴대폰에서 열어서 첨부 저장 → 배경화면 설정까지 직접 해보기
 
-로컬에서 미리보기만 보려면: `python send_daily.py --dry-run --date 2026-12-01` → `preview_12-01.eml` 생성
+로컬에서 미리보기만 보려면: `python send_daily.py --preview --date 2026-12-01` → `preview/12-01.html`을 브라우저로 열기
 
 이제 매일 06:40 KST에 자동 실행됩니다. GitHub 스케줄은 5~20분 늦어질 수 있어서 7시 전에 시작하도록 잡았습니다.
 
 ---
+
+## 메일 내용 바꾸기
+
+| 바꾸고 싶은 것 | 고칠 파일 |
+|---|---|
+| 날짜별 제목·한마디 | `captions.csv` (`date,title,message`, date는 `12-01` 형식) |
+| 메일 제목 형식 | `templates/subject.txt` |
+| 본문 디자인·문구 | `templates/email.html` |
+
+`email.html` 맨 위 주석에 쓸 수 있는 값(`{{title}}`, `{{day}}`, `{{message}}` …)과 조건/반복 문법이 정리돼 있습니다.
+주석은 메일에 포함되지 않습니다. 메일 앱 호환을 위해 CSS는 `style=""` 인라인으로 쓰세요.
+
+고친 뒤 브라우저로 미리보기:
+```bash
+python send_daily.py --preview --date 2026-12-01   # → preview/12-01.html
+```
+실제 메일 앱에서 어떻게 보이는지는 Actions에서 `test_to`로 나에게 보내서 확인하세요 (특히 Gmail 앱, 네이버 메일).
 
 ## 운영 중 참고
 

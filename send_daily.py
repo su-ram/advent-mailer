@@ -22,6 +22,7 @@ import html
 import io
 import json
 import os
+import re
 import smtplib
 import ssl
 import sys
@@ -213,58 +214,100 @@ def load_subscribers() -> list[str]:
 
 
 # ---------------------------------------------------------------- 메일
+TEMPLATES_DIR = ROOT / "templates"
+_LOOP = re.compile(r"\{\{#images\}\}(.*?)\{\{/images\}\}", re.S)
+_IF = re.compile(r"\{\{([#^])(\w+)\}\}(.*?)\{\{/\2\}\}", re.S)
+_VAR = re.compile(r"\{\{\s*(\w+)\s*\}\}")
+
+
+def render(tpl: str, ctx: dict, escape: bool = True) -> str:
+    """아주 작은 템플릿 엔진.
+    {{name}}              값 출력 (HTML 이스케이프)
+    {{#name}}...{{/name}} 값이 있을 때만 표시   {{^name}}...{{/name}} 값이 없을 때만 표시
+    {{#images}}...{{/images}} 이미지마다 반복 ({{src}}, {{index}} 사용)"""
+    def loop(m):
+        return "".join(render(m.group(1), {**ctx, **img}, escape) for img in ctx.get("images", []))
+    tpl = _LOOP.sub(loop, tpl)
+    while _IF.search(tpl):
+        tpl = _IF.sub(lambda m: m.group(3) if bool(ctx.get(m.group(2))) == (m.group(1) == "#") else "", tpl)
+
+    def var(m):
+        v = ctx.get(m.group(1), "")
+        v = "" if v is None else str(v)
+        return html.escape(v) if escape else v
+    return _VAR.sub(var, tpl)
+
+
+def template_context(d: date, n_images: int, caption: dict) -> dict:
+    return {
+        "service_name": SERVICE_NAME,
+        "day": (d - START_DATE).days + 1,
+        "total_days": (END_DATE - START_DATE).days + 1,
+        "date": f"{d.month}월 {d.day}일",
+        "weekday": "월화수목금토일"[d.weekday()],
+        "title": (caption.get("title") or "").strip() or f"{d.month}월 {d.day}일의 배경화면",
+        "message": (caption.get("message") or "").strip(),
+        "image_count": n_images,
+        "multiple": n_images > 1,
+        "unsubscribe_url": os.getenv("UNSUBSCRIBE_URL", ""),
+    }
+
+
+def _tpl(name: str) -> str:
+    return (TEMPLATES_DIR / name).read_text(encoding="utf-8")
+
+
+def render_parts(ctx: dict, image_srcs: list[str]) -> tuple[str, str, str]:
+    """(제목, 텍스트 본문, HTML 본문)"""
+    subject = render(_tpl("subject.txt"), ctx, escape=False).strip().splitlines()[0]
+    text = render(_tpl("email.txt"), ctx, escape=False)
+    html_ctx = {**ctx, "images": [{"src": s, "index": i} for i, s in enumerate(image_srcs, 1)]}
+    # 템플릿 안의 <!-- 설명 주석 -->은 메일에 넣지 않는다
+    body = render(re.sub(r"<!--.*?-->\s*", "", _tpl("email.html"), flags=re.S), html_ctx)
+    return subject, text, body
+
+
 def build_message(d: date, imgs: list[Path], previews: list[bytes], to: str, caption: dict) -> EmailMessage:
-    day_no = (d - START_DATE).days + 1
-    title = (caption.get("title") or "").strip() or f"{d.month}월 {d.day}일의 배경화면"
-    note = (caption.get("message") or "").strip()
-    unsub_url = os.getenv("UNSUBSCRIBE_URL", "")
-    sender_name = os.getenv("FROM_NAME", SERVICE_NAME)
-    sender = os.environ["FROM_EMAIL"]
+    ctx = template_context(d, len(imgs), caption)
+    cids = [make_msgid(domain="wallpaper.local") for _ in imgs]
+    subject, text, body = render_parts(ctx, [f"cid:{c[1:-1]}" for c in cids])
 
     msg = EmailMessage()
-    msg["Subject"] = f"[{SERVICE_NAME}] Day {day_no} · {title}"
-    msg["From"] = formataddr((sender_name, sender))
+    msg["Subject"] = subject
+    msg["From"] = formataddr((os.getenv("FROM_NAME") or SERVICE_NAME, os.environ["FROM_EMAIL"]))
     msg["To"] = to
-    if unsub_url:
-        msg["List-Unsubscribe"] = f"<{unsub_url}>"
+    if ctx["unsubscribe_url"]:
+        msg["List-Unsubscribe"] = f"<{ctx['unsubscribe_url']}>"
 
-    n = len(imgs)
-    count_txt = f"{n}장" if n > 1 else ""
-    text = (f"{title}\n\n{note}\n\n"
-            f"첨부된 이미지{(' ' + count_txt) if count_txt else ''}를 저장해서 배경화면으로 설정하세요.\n"
-            + (f"\n수신거부: {unsub_url}\n" if unsub_url else ""))
     msg.set_content(text)
-
-    cids = [make_msgid(domain="wallpaper.local") for _ in imgs]
-    imgs_html = "\n".join(
-        f'<img src="cid:{c[1:-1]}" alt="{html.escape(title)} {i}" '
-        f'style="width:100%;max-width:360px;border-radius:16px;display:block;margin:0 auto 16px">'
-        for i, c in enumerate(cids, 1))
-    count_html = f"<b>{n}장</b>의 " if n > 1 else ""
-    note_html = f'<p style="margin:0 0 16px;color:#555;line-height:1.6">{html.escape(note)}</p>' if note else ""
-    unsub_html = (f'<a href="{html.escape(unsub_url)}" style="color:#999">수신거부</a>' if unsub_url else "")
-    body = f"""<!doctype html><html><body style="margin:0;background:#f4f4f4">
-<div style="max-width:420px;margin:0 auto;padding:24px 16px;font-family:-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;text-align:center">
-  <p style="margin:0 0 4px;font-size:12px;letter-spacing:2px;color:#999">DAY {day_no} / {(END_DATE - START_DATE).days + 1}</p>
-  <h1 style="margin:0 0 16px;font-size:20px;color:#222">{html.escape(title)}</h1>
-  {note_html}
-  {imgs_html}
-  <p style="margin:4px 0 0;font-size:13px;color:#666;line-height:1.6">
-    {count_html}원본 화질은 <b>첨부파일</b>을 눌러 저장하세요.<br>저장 후 사진 앱에서 배경화면으로 설정하면 끝!
-  </p>
-  <p style="margin:32px 0 0;font-size:11px;color:#aaa">{html.escape(SERVICE_NAME)} · {unsub_html}</p>
-</div></body></html>"""
     msg.add_alternative(body, subtype="html")
     html_part = msg.get_payload()[1]
     for prev, c in zip(previews, cids):
         html_part.add_related(prev, "image", "jpeg", cid=c)
 
+    n = len(imgs)
     for i, img in enumerate(imgs, 1):
         maintype, subtype = IMAGE_EXTS[img.suffix.lower()]
         suffix = f"_{i:02d}" if n > 1 else ""
         msg.add_attachment(img.read_bytes(), maintype=maintype, subtype=subtype,
                            filename=f"wallpaper_{d:%Y%m%d}{suffix}{img.suffix.lower()}")
     return msg
+
+
+def write_preview(d: date, imgs: list[Path], previews: list[bytes], caption: dict) -> Path:
+    """브라우저로 열어볼 수 있는 미리보기 HTML (이미지 내장)."""
+    import base64
+    ctx = template_context(d, len(imgs), caption)
+    srcs = ["data:image/jpeg;base64," + base64.b64encode(p).decode() for p in previews]
+    subject, _, body = render_parts(ctx, srcs)
+    banner = (f'<div style="font:13px sans-serif;background:#222;color:#fff;padding:8px 12px">'
+              f'제목: {html.escape(subject)}</div>')
+    out_dir = ROOT / "preview"
+    out_dir.mkdir(exist_ok=True)
+    out = out_dir / f"{d:%m-%d}.html"
+    body = re.sub(r"(<body[^>]*>)", lambda m: m.group(1) + banner, body, count=1)
+    out.write_text(body, encoding="utf-8")
+    return out
 
 
 class Mailer:
@@ -349,6 +392,7 @@ def main() -> int:
     ap.add_argument("--to", default=os.getenv("TEST_TO") or None, help="이 주소로만 테스트 발송 (로그 기록 안 함)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--preview", action="store_true", help="preview/MM-DD.html 생성 (브라우저로 열기)")
     args = ap.parse_args()
 
     if args.check:
@@ -370,6 +414,11 @@ def main() -> int:
 
     caption = load_captions().get(f"{d:%m-%d}", {})
     previews = [make_preview(p) for p in imgs]
+
+    if args.preview:
+        out = write_preview(d, imgs, previews, caption)
+        print(f"미리보기: {out.relative_to(ROOT)} (브라우저로 여세요)")
+        return 0
 
     if args.to:
         recipients, log_path = [args.to.strip()], None

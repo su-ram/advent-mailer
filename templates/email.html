@@ -1,0 +1,49 @@
+<!doctype html>
+<!--
+  메일 본문 템플릿. 자유롭게 고치세요.
+  미리보기: python send_daily.py --preview --date 2026-12-01  → preview/12-01.html 을 브라우저로 열기
+
+  사용 가능한 값
+    {{service_name}}   서비스 이름 (SERVICE_NAME)
+    {{day}}            몇 번째 날 (1~31)          {{total_days}}  전체 일수 (31)
+    {{date}}           12월 1일                   {{weekday}}     월~일
+    {{title}}          captions.csv의 title (없으면 "12월 1일의 배경화면")
+    {{message}}        captions.csv의 message
+    {{image_count}}    그날 이미지 장수
+    {{unsubscribe_url}} 수신거부 링크
+
+  조건 / 반복
+    {{#message}} ... {{/message}}     message가 있을 때만 표시
+    {{^message}} ... {{/message}}     message가 없을 때만 표시
+    {{#multiple}} ... {{/multiple}}   이미지가 2장 이상일 때만 표시
+    {{#images}} <img src="{{src}}"> {{/images}}   이미지마다 반복 ({{index}} = 1, 2, 3...)
+
+  메일 앱 호환을 위해 CSS는 <style> 대신 style="" 속성(인라인)으로 쓰는 게 안전합니다.
+-->
+<html>
+<body style="margin:0;background:#f4f4f4">
+<div style="max-width:420px;margin:0 auto;padding:24px 16px;font-family:-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;text-align:center">
+
+  <p style="margin:0 0 4px;font-size:12px;letter-spacing:2px;color:#999">DAY {{day}} / {{total_days}}</p>
+  <h1 style="margin:0 0 16px;font-size:20px;color:#222">{{title}}</h1>
+
+  {{#message}}
+  <p style="margin:0 0 16px;color:#555;line-height:1.6">{{message}}</p>
+  {{/message}}
+
+  {{#images}}
+  <img src="{{src}}" alt="{{title}} {{index}}" style="width:100%;max-width:360px;border-radius:16px;display:block;margin:0 auto 16px">
+  {{/images}}
+
+  <p style="margin:4px 0 0;font-size:13px;color:#666;line-height:1.6">
+    {{#multiple}}<b>{{image_count}}장</b>의 {{/multiple}}원본 화질은 <b>첨부파일</b>을 눌러 저장하세요.<br>
+    저장 후 사진 앱에서 배경화면으로 설정하면 끝!
+  </p>
+
+  <p style="margin:32px 0 0;font-size:11px;color:#aaa">
+    {{service_name}}{{#unsubscribe_url}} · <a href="{{unsubscribe_url}}" style="color:#999">수신거부</a>{{/unsubscribe_url}}
+  </p>
+
+</div>
+</body>
+</html>
