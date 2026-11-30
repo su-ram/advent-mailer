@@ -25,23 +25,8 @@
 
   <p style="margin:8px 0 24px;font-size:32px;font-weight:700;letter-spacing:3px;color:#222">DAY {{day}} / {{total_days}}</p>
 
-  {{#images}} <img src="{{src}}"> {{/images}}   이미지마다 반복 ({{index}} = 1, 2, 3...)
-
-  메일 앱 호환을 위해 CSS는 <style> 대신 style="" 속성(인라인)으로 쓰는 게 안전합니다.
--->
-<html>
-<body style="margin:0;background:#f4f4f4">
-<div style="max-width:420px;margin:0 auto;padding:24px 16px;font-family:-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;text-align:center">
-
-  <p style="margin:0 0 4px;font-size:12px;letter-spacing:2px;color:#999">DAY {{day}} / {{total_days}}</p>
-  <h1 style="margin:0 0 16px;font-size:20px;color:#222">{{title}}</h1>
-
-  {{#message}}
-  <p style="margin:0 0 16px;color:#555;line-height:1.6">{{message}}</p>
-  {{/message}}
-
   {{#images}}
-  <img src="{{src}}" alt="{{title}} {{index}}" style="width:100%;max-width:360px;border-radius:16px;display:block;margin:0 auto 16px">
+  <img src="{{src}}" alt="DAY {{day}} {{index}}" style="width:100%;max-width:360px;border-radius:16px;display:block;margin:0 auto 16px">
   {{/images}}
 
 </div>
