@@ -1,7 +1,4 @@
 {{title}}
-
-{{#message}}{{message}}
-
-{{/message}}첨부된 이미지{{#multiple}} {{image_count}}장{{/multiple}}를 저장해서 배경화면으로 설정하세요.
-
-그만 받고 싶다면 이 메일에 답장해 주세요.
+{{#message}}
+{{message}}
+{{/message}}
