@@ -125,9 +125,54 @@ def _read_csv(path: Path) -> list[list[str]]:
         return list(csv.reader(f))
 
 
+def _tally_emails(form_id: str, api_key: str) -> list[str]:
+    """Tally API로 폼의 완료된 응답에서 이메일을 읽는다.
+    GET https://api.tally.so/forms/{formId}/submissions (최대 500개씩 페이지네이션)"""
+    import urllib.request
+    import urllib.error
+
+    emails: list[str] = []
+    page = 1
+    while True:
+        url = f"https://api.tally.so/forms/{form_id}/submissions?filter=completed&limit=500&page={page}"
+        req = urllib.request.Request(url, headers={"Authorization": f"Bearer {api_key}",
+                                                   "Accept": "application/json",
+                                                   "User-Agent": "advent-mailer"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                data = json.load(r)
+        except urllib.error.HTTPError as e:
+            hint = {401: "API 키 확인", 403: "API 키 권한 확인", 404: "폼 ID 확인"}.get(e.code, "")
+            raise SystemExit(f"Tally API 오류 {e.code} (form {form_id}) {hint}")
+
+        email_qids = {q["id"] for q in data.get("questions", []) if q.get("type") == "INPUT_EMAIL"}
+        for sub in data.get("submissions", []):
+            for resp in sub.get("responses", []):
+                ans = resp.get("answer")
+                if not isinstance(ans, str) or not _is_email(ans):
+                    continue
+                # 이메일 질문이 있으면 그 답만, 없으면 이메일 형식인 답을 사용
+                if not email_qids or resp.get("questionId") in email_qids:
+                    emails.append(ans.strip().lower())
+                    break
+        if not data.get("hasMore"):
+            break
+        page += 1
+    return emails
+
+
 def load_subscribers() -> list[str]:
+    tally_key = os.getenv("TALLY_API_KEY")
     sheet_id = os.getenv("SHEET_ID")
-    if sheet_id:
+    if tally_key:
+        subs = _tally_emails(os.environ["TALLY_SUBSCRIBE_FORM_ID"], tally_key)
+        unsub_form = os.getenv("TALLY_UNSUBSCRIBE_FORM_ID", "")
+        if unsub_form:
+            unsubs = _tally_emails(unsub_form, tally_key)
+        else:
+            print("⚠ 수신거부 폼이 설정되지 않았습니다 (TALLY_UNSUBSCRIBE_FORM_ID).")
+            unsubs = []
+    elif sheet_id:
         import gspread  # 구글 시트 사용할 때만 필요
 
         gc = gspread.service_account_from_dict(json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"]))

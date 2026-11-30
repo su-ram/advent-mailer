@@ -44,6 +44,9 @@ jobs:
           FROM_NAME: ${{ vars.FROM_NAME }}
           SERVICE_NAME: ${{ vars.SERVICE_NAME || '12월의 배경화면' }}
           UNSUBSCRIBE_URL: ${{ vars.UNSUBSCRIBE_URL }}
+          TALLY_API_KEY: ${{ secrets.TALLY_API_KEY }}
+          TALLY_SUBSCRIBE_FORM_ID: ${{ vars.TALLY_SUBSCRIBE_FORM_ID }}
+          TALLY_UNSUBSCRIBE_FORM_ID: ${{ vars.TALLY_UNSUBSCRIBE_FORM_ID }}
           SHEET_ID: ${{ secrets.SHEET_ID }}
           UNSUBSCRIBE_SHEET_ID: ${{ secrets.UNSUBSCRIBE_SHEET_ID }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}

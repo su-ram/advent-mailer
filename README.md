@@ -15,7 +15,7 @@ sent_log/                        ← 날짜별 발송 완료 주소 (재실행 �
 
 ---
 
-## 오늘 밤 체크리스트 (약 30~40분)
+## 오늘 밤 체크리스트 (약 30분)
 
 ### 1. 이미지 넣기 (5분)
 `images/12-01/` ~ `images/12-31/` 폴더가 미리 만들어져 있습니다. 각 폴더에 그날 보낼 이미지를 넣으세요.
@@ -34,30 +34,31 @@ python send_daily.py --check
 1. 보낼 Gmail 계정에 2단계 인증 켜기
 2. https://myaccount.google.com/apppasswords 에서 앱 비밀번호 생성 (16자리)
 
-### 3. 구독 신청 받기 — Tally + 구글 시트 (15분)
-https://tally.so 에서 폼 2개를 만듭니다.
+### 3. 구독 신청 받기 — Tally (10분)
+https://tally.so 에서 폼 2개를 만듭니다. 스크립트가 **Tally API로 응답을 직접 읽으므로** 구글 시트 연결은 필요 없습니다.
 
 **① 구독 폼**
-- 질문: *Email* 블록 하나 (질문 제목은 `이메일`), 필수
+- 질문: *Email* 블록 하나, 필수
 - 체크박스: 개인정보 수집·이용 동의 (필수) — 수집 항목: 이메일 / 목적: 배경화면 발송 / 보유기간: 서비스 종료 후 파기
-- 게시(Publish) → *Integrations* 탭 → **Google Sheets 연결** → 새 스프레드시트가 자동 생성됨
 
 **② 수신거부 폼**
-- 질문: *Email* 블록 하나 (제목 `이메일`)
-- 게시 → Integrations → Google Sheets 연결 (Tally는 폼마다 시트가 따로 생깁니다)
+- 질문: *Email* 블록 하나
 - 이 폼의 공유 링크(`tally.so/r/…`)가 아래 `UNSUBSCRIBE_URL`이 됩니다 (메일 하단에 표시됨)
 
-> 스크립트는 시트에서 이메일 형식 값이 가장 많은 `이메일` 열을 자동으로 고릅니다.
-> 동의 체크박스 열 이름에 '이메일'이 들어가도 괜찮습니다.
-> 테스트로 두 폼에 각각 한 번씩 응답해서 시트에 행이 생기는지 확인하세요.
+**폼 ID와 API 키**
+- 폼 ID: 공유 링크 `https://tally.so/r/w7Xb9Q`의 마지막 부분 (`w7Xb9Q`)
+- API 키: Tally 설정 > *API keys* > Create API key (한 번만 보이니 바로 복사)
 
-**시트를 스크립트가 읽게 하기 (서비스 계정)**
-1. https://console.cloud.google.com → 새 프로젝트 → *Google Sheets API* 사용 설정
-2. IAM > 서비스 계정 만들기 → 키 > JSON 키 다운로드
-3. **두 스프레드시트 모두** 공유 버튼 → 서비스 계정 이메일(`...@...iam.gserviceaccount.com`)을 **뷰어**로 추가
-4. 시트 ID = URL의 `/d/` 와 `/edit` 사이 문자열 (구독 시트, 수신거부 시트 각각)
+> 완료된 응답(`completed`)만 읽고, Email 질문의 답을 구독자로 씁니다. 같은 주소가 여러 번 신청해도 한 번만 보냅니다.
 
-> 시트 연동이 번거로우면 `subscribers.csv`(첫 줄 `이메일 주소`)에 직접 적어서 커밋해도 됩니다.
+<details><summary>구글 시트로 받고 싶다면 (선택)</summary>
+
+Tally Integrations에서 Google Sheets를 연결한 뒤, 서비스 계정을 만들어 두 시트를 공유하고
+`SHEET_ID`, `UNSUBSCRIBE_SHEET_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON`을 등록하면 시트에서 읽습니다.
+`TALLY_API_KEY`가 있으면 Tally API가 우선입니다.
+</details>
+
+> Tally 없이 하려면 `subscribers.csv`(첫 줄 `이메일 주소`)에 직접 적어서 커밋해도 됩니다.
 > 이때는 반드시 **비공개(private) 저장소**를 쓰세요.
 
 ### 4. GitHub 저장소 (10분)
@@ -69,11 +70,10 @@ https://tally.so 에서 폼 2개를 만듭니다.
 | Secret | `SMTP_USER` | 보내는 Gmail 주소 |
 | Secret | `SMTP_PASSWORD` | 앱 비밀번호 16자리 (공백 없이) |
 | Secret | `FROM_EMAIL` | 보내는 Gmail 주소 |
-| Secret | `SHEET_ID` | 구독 폼 시트 ID |
-| Secret | `UNSUBSCRIBE_SHEET_ID` | 수신거부 폼 시트 ID |
-| Secret | `GOOGLE_SERVICE_ACCOUNT_JSON` | JSON 키 파일 내용 전체 |
-| Variable | `UNSUBSCRIBE_URL` | 수신거부 Tally 폼 링크 |
-| Variable | `EMAIL_COLUMN` | (선택) 이메일 열 자동 인식이 틀릴 때만, 열 제목 그대로 |
+| Secret | `TALLY_API_KEY` | Tally API 키 |
+| Variable | `TALLY_SUBSCRIBE_FORM_ID` | 구독 폼 ID |
+| Variable | `TALLY_UNSUBSCRIBE_FORM_ID` | 수신거부 폼 ID |
+| Variable | `UNSUBSCRIBE_URL` | 수신거부 폼 링크 (`https://tally.so/r/…`) |
 | Variable | `SERVICE_NAME` | (선택) 서비스 이름. 기본 `12월의 배경화면` |
 | Variable | `FROM_NAME` | (선택) 보낸사람 표시 이름 |
 
