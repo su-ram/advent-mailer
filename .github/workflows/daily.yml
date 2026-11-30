@@ -1,0 +1,61 @@
+name: daily-wallpaper
+
+on:
+  schedule:
+    # 매일 06:40 KST (= 전날 21:40 UTC). GitHub 스케줄은 5~20분 늦을 수 있어 7시 전에 시작.
+    - cron: "40 21 * * *"
+  workflow_dispatch:
+    inputs:
+      test_to:
+        description: "테스트로 이 주소에만 보내기 (비우면 구독자 전체에게 발송)"
+        required: false
+      date:
+        description: "발송할 날짜 YYYY-MM-DD (비우면 오늘)"
+        required: false
+
+permissions:
+  contents: write   # sent_log 커밋용
+
+concurrency:
+  group: daily-wallpaper
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Send wallpaper
+        env:
+          SMTP_HOST: ${{ vars.SMTP_HOST || 'smtp.gmail.com' }}
+          SMTP_PORT: ${{ vars.SMTP_PORT || '465' }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          FROM_EMAIL: ${{ secrets.FROM_EMAIL }}
+          FROM_NAME: ${{ vars.FROM_NAME }}
+          SERVICE_NAME: ${{ vars.SERVICE_NAME || '12월의 배경화면' }}
+          UNSUBSCRIBE_URL: ${{ vars.UNSUBSCRIBE_URL }}
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          SUBSCRIBE_TAB: ${{ vars.SUBSCRIBE_TAB || '구독' }}
+          UNSUBSCRIBE_TAB: ${{ vars.UNSUBSCRIBE_TAB || '수신거부' }}
+          TEST_TO: ${{ inputs.test_to }}
+          TARGET_DATE: ${{ inputs.date }}
+        run: python send_daily.py
+
+      - name: Save sent log
+        if: always() && inputs.test_to == ''
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add sent_log
+          git diff --cached --quiet || (git commit -m "sent log $(TZ=Asia/Seoul date +%F)" && git push)

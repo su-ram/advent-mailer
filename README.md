@@ -1,0 +1,106 @@
+# 12월의 배경화면 — 데일리 메일 발송기
+
+매일 아침 7시쯤(KST), `images/` 폴더의 그날 이미지를 구독자 전원에게 메일로 보냅니다.
+GitHub Actions에서 돌아가므로 서버나 켜둔 PC가 필요 없습니다.
+
+```
+images/12-01.jpg ... 12-31.jpg   ← 날짜별 이미지 (jpg/png/webp)
+captions.csv                     ← (선택) 날짜별 제목·한마디
+send_daily.py                    ← 발송 스크립트
+.github/workflows/daily.yml      ← 매일 06:40 KST 자동 실행
+sent_log/                        ← 날짜별 발송 완료 주소 (재실행 시 중복 발송 방지)
+```
+
+메일 구성: 본문에 미리보기(가벼운 버전), **첨부파일로 원본 화질**. 구독자는 첨부를 눌러 저장하면 됩니다.
+
+---
+
+## 오늘 밤 체크리스트 (약 30~40분)
+
+### 1. 이미지 넣기 (5분)
+`images/`에 `12-01.jpg` ~ `12-31.jpg` 형식으로 넣고 점검:
+```bash
+pip install -r requirements.txt
+python send_daily.py --check
+```
+누락 날짜, 10MB 넘는 파일, 가로 이미지, 저해상도를 알려줍니다. 장당 **10MB 이하** 권장 (Gmail 첨부 한도 25MB).
+아이폰 HEIC 사진은 jpg로 변환해서 넣으세요.
+
+### 2. Gmail 앱 비밀번호 (5분)
+1. 보낼 Gmail 계정에 2단계 인증 켜기
+2. https://myaccount.google.com/apppasswords 에서 앱 비밀번호 생성 (16자리)
+
+### 3. 구독 신청 받기 — 구글 폼 + 시트 (10분)
+1. **구독 폼**: 구글 폼 만들기 → 설정 > 응답 > *이메일 주소 수집: 응답자 입력*.
+   개인정보 수집·이용 동의 체크 항목 추가(수집 항목: 이메일 / 목적: 배경화면 발송 / 보유기간: 서비스 종료 후 파기).
+2. 폼 응답 > *스프레드시트에 연결* → 생긴 시트 탭 이름을 `구독`으로 변경
+3. **수신거부 폼**: 이메일만 받는 폼을 하나 더 만들고, *같은 스프레드시트*에 연결 → 탭 이름 `수신거부`
+4. 수신거부 폼 링크(forms.gle/…)는 아래 `UNSUBSCRIBE_URL`에 넣습니다 (메일 하단에 표시됨)
+
+**시트를 스크립트가 읽게 하기 (서비스 계정)**
+1. https://console.cloud.google.com → 새 프로젝트 → *Google Sheets API* 사용 설정
+2. IAM > 서비스 계정 만들기 → 키 > JSON 키 다운로드
+3. 스프레드시트 공유 버튼 → 서비스 계정 이메일(`...@...iam.gserviceaccount.com`)을 **뷰어**로 추가
+4. 시트 ID = URL의 `/d/` 와 `/edit` 사이 문자열
+
+> 시트 연동이 번거로우면 `subscribers.csv`(첫 줄 `이메일 주소`)에 직접 적어서 커밋해도 됩니다.
+> 이때는 반드시 **비공개(private) 저장소**를 쓰세요.
+
+### 4. GitHub 저장소 (10분)
+1. **Private** 저장소 생성 후 이 폴더 전체 push (default 브랜치에 있어야 스케줄이 돕니다)
+2. Settings > Secrets and variables > Actions
+
+| 종류 | 이름 | 값 |
+|---|---|---|
+| Secret | `SMTP_USER` | 보내는 Gmail 주소 |
+| Secret | `SMTP_PASSWORD` | 앱 비밀번호 16자리 (공백 없이) |
+| Secret | `FROM_EMAIL` | 보내는 Gmail 주소 |
+| Secret | `SHEET_ID` | 스프레드시트 ID |
+| Secret | `GOOGLE_SERVICE_ACCOUNT_JSON` | JSON 키 파일 내용 전체 |
+| Variable | `UNSUBSCRIBE_URL` | 수신거부 폼 링크 |
+| Variable | `SERVICE_NAME` | (선택) 서비스 이름. 기본 `12월의 배경화면` |
+| Variable | `FROM_NAME` | (선택) 보낸사람 표시 이름 |
+
+3. Settings > Actions > General > Workflow permissions → **Read and write** (발송 로그 커밋용)
+
+### 5. 테스트 발송 (5분)
+Actions 탭 > daily-wallpaper > **Run workflow**
+- `test_to`: 내 이메일, `date`: `2026-12-01` → 나에게만 발송 (로그 기록 안 함)
+- 휴대폰에서 열어서 첨부 저장 → 배경화면 설정까지 직접 해보기
+
+로컬에서 미리보기만 보려면: `python send_daily.py --dry-run --date 2026-12-01` → `preview_12-01.eml` 생성
+
+이제 매일 06:40 KST에 자동 실행됩니다. GitHub 스케줄은 5~20분 늦어질 수 있어서 7시 전에 시작하도록 잡았습니다.
+
+---
+
+## 운영 중 참고
+
+- **이미지 교체**: `images/12-15.jpg`를 바꿔서 push하면 그날 발송에 반영
+- **발송 실패 시**: Actions 탭에서 해당 실행 *Re-run* → `sent_log`에 기록된 사람은 건너뛰고 나머지만 발송
+- **놓친 날 수동 발송**: Run workflow에서 `test_to`는 비우고 `date`만 입력 (전체 구독자에게 발송됨)
+- **12월 이후**: 스크립트가 기간 밖이면 자동으로 아무것도 안 보냄. 기간은 `START_DATE`/`END_DATE` 환경변수로 변경 가능
+
+## 구독자가 많아지면
+
+개인 Gmail은 하루 발송 약 **500건**이 한도이고, 대량 발송은 스팸 분류 위험이 커집니다.
+구독자가 300~400명을 넘을 것 같으면 SMTP 서비스로 바꾸세요. 코드 수정 없이 Variables만 바꾸면 됩니다.
+
+| 서비스 | SMTP_HOST | SMTP_PORT |
+|---|---|---|
+| Resend | `smtp.resend.com` | `465` |
+| AWS SES (서울) | `email-smtp.ap-northeast-2.amazonaws.com` | `465` |
+| Brevo | `smtp-relay.brevo.com` | `587` |
+
+이 경우 본인 도메인 인증(SPF/DKIM)이 필요합니다.
+
+## 카카오톡으로 확장하려면
+
+친구톡은 2025년 말 종료되었고, 이미지 발송은 **브랜드 메시지**로 해야 합니다.
+카카오톡 채널 개설 → 비즈니스 채널 인증 → 발송 대행사(솔라피 등) 연동 → 채널 친구 + 마케팅 수신 동의자에게 발송 순서이며,
+준비에 며칠 걸리므로 1월 이후 시즌에 검토하는 걸 권장합니다.
+
+## 법적 메모 (변호사 아님)
+
+무료로 배경화면만 보내는 건 일반적으로 광고성 정보로 보기 어렵지만, 상품 홍보·판매 링크가 들어가면
+정보통신망법상 광고성 정보가 되어 제목 앞 `(광고)` 표기, 사전 수신 동의, 수신거부 방법 안내 등이 필요합니다.
