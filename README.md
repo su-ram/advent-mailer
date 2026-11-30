@@ -6,6 +6,7 @@ GitHub Actions에서 돌아가므로 서버나 켜둔 PC가 필요 없습니다.
 ```
 images/12-01/ ... 12-31/          ← 날짜별 폴더. 안에 이미지 여러 장 (jpg/png/webp)
 captions.csv                     ← (선택) 날짜별 제목·한마디
+sent_log/2026-12-01.csv          ← 발송 기록 (시각, 받는 사람, 성공/실패, 테스트 여부)
 templates/email.html             ← 메일 본문 디자인 (HTML)
 templates/subject.txt            ← 메일 제목
 templates/email.txt              ← 텍스트 전용 메일 앱용 본문
@@ -70,6 +71,8 @@ https://tally.so 에서 구독 폼을 만듭니다. 스크립트가 **Tally API�
 | Variable | `FROM_NAME` | (선택) 보낸사람 표시 이름 |
 
 
+3. Settings > Actions > General > Workflow permissions → **Read and write** (발송 기록 커밋용)
+
 ### 5. 테스트 발송 (5분)
 Actions 탭 > daily-wallpaper > **Run workflow**
 - `test_to`: 내 이메일, `date`: `2026-12-01` → 나에게만 발송 (로그 기록 안 함)
@@ -99,6 +102,9 @@ python send_daily.py --preview --date 2026-12-01   # → preview/12-01.html
 실제 메일 앱에서 어떻게 보이는지는 Actions에서 `test_to`로 나에게 보내서 확인하세요 (특히 Gmail 앱, 네이버 메일).
 
 ## 운영 중 참고
+
+- **발송 기록**: `sent_log/YYYY-MM-DD.csv`. 실행할 때마다 한 줄씩 추가되고 Actions가 자동 커밋합니다.
+  `mode`가 `test`면 test_to 테스트 발송, `send`면 구독자 발송. 기록만 할 뿐 중복 발송을 막지는 않습니다.
 
 - **이미지 교체**: `images/12-15/` 폴더 내용을 바꿔서 push하면 그날 발송에 반영
 - **발송 실패 시**: Actions에서 *Run workflow*로 `date`를 넣어 다시 실행. 이미 받은 사람에게도 **다시 발송**되니 주의

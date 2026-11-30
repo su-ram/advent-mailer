@@ -308,6 +308,26 @@ def write_preview(d: date, imgs: list[Path], previews: list[bytes], caption: dic
     return out
 
 
+SENT_DIR = ROOT / "sent_log"
+
+
+class SendLog:
+    """누구에게 보냈는지 기록만 한다 (중복 발송 방지에는 쓰지 않음).
+    sent_log/2026-12-01.csv 에 실행할 때마다 한 줄씩 덧붙인다."""
+
+    def __init__(self, d: date, test: bool):
+        SENT_DIR.mkdir(exist_ok=True)
+        self.path = SENT_DIR / f"{d.isoformat()}.csv"
+        self.mode = "test" if test else "send"
+        if not self.path.exists():
+            self.path.write_text("sent_at,email,result,mode,detail\n", encoding="utf-8")
+
+    def write(self, email: str, result: str, detail: str = ""):
+        row = [datetime.now(KST).isoformat(timespec="seconds"), email, result, self.mode, detail]
+        with self.path.open("a", encoding="utf-8", newline="") as f:
+            csv.writer(f).writerow(row)
+
+
 class SMTPSetupError(Exception):
     pass
 
@@ -514,25 +534,30 @@ def main() -> int:
         return 1
     print("  로그인 성공")
     ok, failed = 0, []
+    log = SendLog(d, test=bool(args.to))
     try:
         for i, to in enumerate(recipients, 1):
             try:
                 mailer.send(build_message(d, imgs, previews, to, caption))
                 ok += 1
+                log.write(to, "ok")
                 print(f"  [{i}/{len(recipients)}] ✓ {to}")
             except smtplib.SMTPRecipientsRefused:
                 failed.append(to)
+                log.write(to, "fail", "주소 거부")
                 print(f"  [{i}/{len(recipients)}] ✗ {to} (주소 거부)")
             except smtplib.SMTPDataError as e:
                 # 한도 초과 등 — 더 보내도 실패하므로 중단.
                 print(f"  ✗ SMTP 오류로 중단: {e}", file=sys.stderr)
+                for rest in recipients[i - 1:]:
+                    log.write(rest, "fail", f"SMTP {e.smtp_code} 중단")
                 failed.extend(recipients[i - 1:])
                 break
             time.sleep(interval)
     finally:
         mailer.close()
 
-    print(f"\n완료: 성공 {ok}, 실패 {len(failed)}")
+    print(f"\n완료: 성공 {ok}, 실패 {len(failed)}  (기록: {log.path.relative_to(ROOT)})")
     return 1 if failed else 0
 
 

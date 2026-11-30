@@ -14,7 +14,7 @@ on:
         required: false
 
 permissions:
-  contents: read
+  contents: write   # sent_log 커밋용
 
 concurrency:
   group: daily-wallpaper
@@ -53,3 +53,12 @@ jobs:
           TARGET_DATE: ${{ inputs.date }}
         run: python send_daily.py
 
+      - name: Save sent log
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add sent_log 2>/dev/null || exit 0
+          git diff --cached --quiet && exit 0
+          git commit -m "sent log $(TZ=Asia/Seoul date '+%F %H:%M')"
+          for i in 1 2 3; do git pull --rebase -q && git push && break; sleep 3; done
