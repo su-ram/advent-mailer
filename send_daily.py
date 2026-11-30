@@ -47,7 +47,7 @@ SERVICE_NAME = os.getenv("SERVICE_NAME", "12월의 배경화면")
 
 
 # ---------------------------------------------------------------- 이미지
-MAX_DAY_MB = 20
+MAX_MAIL_MB = float(os.getenv("MAX_MAIL_MB") or "24")   # 메일 1통 최대 크기 (Gmail 25MB, 인코딩 포함)
 
 
 def find_images(d: date) -> list[Path]:
@@ -74,7 +74,6 @@ def load_captions() -> dict[str, dict]:
 
 
 INLINE_ORIGINAL_MAX_MB = 1.5   # 이보다 작은 원본은 본문에도 원본 그대로
-INLINE_BUDGET_MB = 10          # 하루 원본 합계가 이 이하일 때만 원본 그대로 넣음 (메일 25MB 한도)
 
 
 def make_preview(path: Path, allow_original: bool = True) -> tuple[bytes, str]:
@@ -289,10 +288,11 @@ def build_message(d: date, imgs: list[Path], previews: list[tuple[bytes, str]], 
 
     msg = EmailMessage()
     msg["Subject"] = subject
-    msg["From"] = formataddr((os.getenv("FROM_NAME") or SERVICE_NAME, os.environ["FROM_EMAIL"]))
+    sender = os.getenv("FROM_EMAIL") or "preview@example.com"
+    msg["From"] = formataddr((os.getenv("FROM_NAME") or SERVICE_NAME, sender))
     msg["To"] = to
     # 메일 앱의 '구독 취소' 버튼 → 보낸 주소로 메일이 오게 함
-    msg["List-Unsubscribe"] = f"<mailto:{os.environ['FROM_EMAIL']}?subject=unsubscribe>"
+    msg["List-Unsubscribe"] = f"<mailto:{sender}?subject=unsubscribe>"
 
     msg.set_content(text)
     msg.add_alternative(body, subtype="html")
@@ -329,6 +329,19 @@ def write_preview(d: date, imgs: list[Path], previews: list[tuple[bytes, str]], 
 
 
 SENT_DIR = ROOT / "sent_log"
+
+
+def fit_previews(d: date, imgs: list[Path], caption: dict) -> tuple[list[tuple[bytes, str]], float]:
+    """본문 이미지를 원본으로 넣어보고, 메일이 MAX_MAIL_MB를 넘으면 축소본으로 바꾼다.
+    반환: (previews, 메일 크기 MB). 축소해도 넘으면 크기만 돌려주고 호출한 쪽에서 중단."""
+    def size(pv):
+        return len(bytes(build_message(d, imgs, pv, "size-check@example.com", caption))) / 1024 / 1024
+    previews = [make_preview(p, True) for p in imgs]
+    mb = size(previews)
+    if mb > MAX_MAIL_MB:
+        previews = [make_preview(p, False) for p in imgs]
+        mb = size(previews)
+    return previews, mb
 
 
 class SendLog:
@@ -469,10 +482,12 @@ def check_all() -> int:
                     warnings.append(f"{d:%m-%d}/{img.name}: 가로 이미지 {w}x{h}")
                 if h < 1600:
                     warnings.append(f"{d:%m-%d}/{img.name}: 해상도 낮음 {w}x{h}")
-            if total_mb > MAX_DAY_MB:
-                warnings.append(f"{d:%m-%d}: 하루 합계 {total_mb:.1f}MB — {MAX_DAY_MB}MB 이하로 줄여야 발송됨")
-            cap = captions.get(f"{d:%m-%d}", {}).get("title", "")
-            print(f"  {d:%m-%d}  {len(imgs)}장  {total_mb:5.1f}MB  {cap}")
+            _, mail_mb = fit_previews(d, imgs, captions.get(f"{d:%m-%d}", {}))
+            if mail_mb > MAX_MAIL_MB:
+                warnings.append(f"{d:%m-%d}: 메일 {mail_mb:.1f}MB — 한도 {MAX_MAIL_MB:.0f}MB 초과, 발송 안 됨")
+            elif mail_mb > 10:
+                warnings.append(f"{d:%m-%d}: 메일 {mail_mb:.1f}MB — 10MB 넘으면 일부 메일 서비스에서 거부될 수 있음")
+            print(f"  {d:%m-%d}  {len(imgs)}장  원본 {total_mb:5.1f}MB → 메일 {mail_mb:5.1f}MB")
         d += timedelta(days=1)
     print()
     for w in warnings:
@@ -513,13 +528,12 @@ def main() -> int:
                   file=sys.stderr)
         return 1
     total_mb = sum(p.stat().st_size for p in imgs) / 1024 / 1024
-    if total_mb > MAX_DAY_MB:
-        print(f"✗ {d:%m-%d} 이미지 합계 {total_mb:.1f}MB — {MAX_DAY_MB}MB 이하로 줄여주세요.", file=sys.stderr)
-        return 1
-
     caption = load_captions().get(f"{d:%m-%d}", {})
-    allow_original = total_mb <= INLINE_BUDGET_MB
-    previews = [make_preview(p, allow_original) for p in imgs]
+    previews, mail_mb = fit_previews(d, imgs, caption)
+    if mail_mb > MAX_MAIL_MB:
+        print(f"✗ {d:%m-%d} 메일 크기 {mail_mb:.1f}MB — 한도 {MAX_MAIL_MB:.0f}MB를 넘습니다. "
+              f"이미지 수를 줄이거나 원본 용량을 줄여주세요 (원본 합계 {total_mb:.1f}MB).", file=sys.stderr)
+        return 1
 
     if args.preview:
         out = write_preview(d, imgs, previews, caption)
@@ -528,7 +542,7 @@ def main() -> int:
 
     recipients = [args.to.strip()] if args.to else load_subscribers()
 
-    print(f"{d} | {len(imgs)}장 ({', '.join(p.name for p in imgs)}) {total_mb:.1f}MB | 대상 {len(recipients)}명")
+    print(f"{d} | {len(imgs)}장 ({', '.join(p.name for p in imgs)}) 원본 {total_mb:.1f}MB, 메일 {mail_mb:.1f}MB | 대상 {len(recipients)}명")
     if len(recipients) > 450 and os.getenv("SMTP_HOST", "smtp.gmail.com") == "smtp.gmail.com":
         print("⚠ Gmail 일일 발송 한도(약 500건)에 가깝습니다. README의 '구독자가 많아지면' 참고.")
     if args.dry_run:
