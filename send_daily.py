@@ -260,18 +260,63 @@ def make_script_image(text: str, px: int = 54) -> tuple[bytes, int]:
     return buf.getvalue(), im.width // scale
 
 
-def render_parts(ctx: dict, image_srcs: list[str]) -> tuple[str, str, str]:
+def image_ratio(path: Path) -> float:
+    """가로/세로 비율 (EXIF 회전 반영)."""
+    with Image.open(path) as im:
+        w, h = im.size
+        if im.getexif().get(0x0112, 1) in (5, 6, 7, 8):
+            w, h = h, w
+    return w / h if h else 1.0
+
+
+ROW_TARGET = float(os.getenv("ROW_TARGET") or "1.1")   # 한 줄의 목표 '비율 합' (클수록 한 줄에 더 많이, 작게)
+
+
+def justify_rows(ratios: list[float], target: float = ROW_TARGET) -> list[list[int]]:
+    """사진 앱처럼 줄마다 높이를 맞춰 가로를 꽉 채우는 배치.
+    순서를 유지한 채, 각 줄의 비율 합이 target에 최대한 가깝도록 나눈다 (DP).
+    마지막 줄은 모자라도 벌점 없음 (대신 늘리지 않고 가운데 정렬)."""
+    n = len(ratios)
+    best = [0.0] + [float("inf")] * n
+    cut = [0] * (n + 1)
+    for j in range(1, n + 1):
+        total = 0.0
+        for i in range(j, 0, -1):
+            total += ratios[i - 1]
+            if j - i + 1 > 4:   # 한 줄 최대 4장
+                break
+            under = j == n and total < target
+            cost = 0.0 if under else (total - target) ** 2
+            if best[i - 1] + cost < best[j]:
+                best[j], cut[j] = best[i - 1] + cost, i - 1
+    rows, j = [], n
+    while j > 0:
+        rows.append(list(range(cut[j], j)))
+        j = cut[j]
+    return rows[::-1]
+
+
+def render_parts(ctx: dict, image_srcs: list[str], ratios: list[float] | None = None) -> tuple[str, str, str]:
     """(제목, 텍스트 본문, HTML 본문)"""
     subject = render(_tpl("subject.txt"), ctx, escape=False).strip().splitlines()[0]
     text = render(_tpl("email.txt"), ctx, escape=False)
     images = [{"src": s, "index": i} for i, s in enumerate(image_srcs, 1)]
-    cols = max(1, int(os.getenv("GRID_COLUMNS") or "2"))
+    ratios = ratios or [1.0] * len(images)
     rows = []
-    for k in range(0, len(images), cols):  # 2열 그리드: 마지막 줄은 빈 칸으로 채움
-        cells = images[k:k + cols]
-        cells += [{"src": "", "index": ""}] * (cols - len(cells))
+    groups = justify_rows(ratios)
+    for k, idx in enumerate(groups):
+        total = sum(ratios[i] for i in idx)
+        cells = []
+        if k == len(groups) - 1 and total < ROW_TARGET:  # 모자란 마지막 줄은 늘리지 않고 가운데 정렬
+            pad = (ROW_TARGET - total) / 2
+            cells.append({"src": "", "w": round(pad / ROW_TARGET * 100, 2)})
+            total = ROW_TARGET
+        for i in idx:
+            cells.append({**images[i], "w": round(ratios[i] / total * 100, 2)})
+        if cells[0]["src"] == "":
+            cells.append({"src": "", "w": cells[0]["w"]})
         rows.append({"cells": cells})
-    html_ctx = {**ctx, "images": images, "rows": rows, "cell_width": f"{100 // cols}%"}
+    html_ctx = {**ctx, "images": images, "rows": rows}
     # 템플릿 안의 <!-- 설명 주석 -->은 메일에 넣지 않는다
     body = render(re.sub(r"<!--.*?-->\s*", "", _tpl("email.html"), flags=re.S), html_ctx)
     return subject, text, body
@@ -283,7 +328,7 @@ def build_message(d: date, imgs: list[Path], previews: list[tuple[bytes, str]], 
     day_png, day_w = make_script_image(ctx["day_label"])
     day_cid = make_msgid(domain="wallpaper.local")
     ctx.update(day_src=f"cid:{day_cid[1:-1]}", day_width=day_w)
-    subject, text, body = render_parts(ctx, [f"cid:{c[1:-1]}" for c in cids])
+    subject, text, body = render_parts(ctx, [f"cid:{c[1:-1]}" for c in cids], [image_ratio(p) for p in imgs])
 
     msg = EmailMessage()
     msg["Subject"] = subject
@@ -315,7 +360,7 @@ def write_preview(d: date, imgs: list[Path], previews: list[tuple[bytes, str]], 
     srcs = [f"data:image/{sub};base64," + base64.b64encode(b).decode() for b, sub in previews]
     day_png, day_w = make_script_image(ctx["day_label"])
     ctx.update(day_src="data:image/png;base64," + base64.b64encode(day_png).decode(), day_width=day_w)
-    subject, _, body = render_parts(ctx, srcs)
+    subject, _, body = render_parts(ctx, srcs, [image_ratio(p) for p in imgs])
     banner = (f'<div style="font:13px sans-serif;background:#222;color:#fff;padding:8px 12px">'
               f'제목: {html.escape(subject)}</div>')
     out_dir = ROOT / "preview"

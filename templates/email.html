@@ -1,31 +1,27 @@
 <!doctype html>
 <!--
-  메일 본문 템플릿. 자유롭게 고치세요.
+  메일 본문 템플릿. 자유롭게 고치세요. (이 주석은 메일에 포함되지 않습니다)
   미리보기: python send_daily.py --preview --date 2026-12-01  → preview/12-01.html 을 브라우저로 열기
 
-  사용 가능한 값
-    {{service_name}}   서비스 이름 (SERVICE_NAME)
-    {{day}}            몇 번째 날 (1~31)          {{total_days}}  전체 일수 (31)
-    {{date}}           12월 1일                   {{weekday}}     월~일
-    {{title}}          captions.csv의 title (없으면 "12월 1일의 배경화면")
-    {{message}}        captions.csv의 message
-    {{image_count}}    그날 이미지 장수
-    {{day_src}}        "Day 1 / 31" 필기체 이미지 (fonts/ 폰트로 매일 자동 생성)
-    {{day_width}}      그 이미지의 표시 너비(px)    {{day_label}}  "Day 1 / 31" 글자
+  사용 가능한 값 (본문에서는 중괄호 두 개로 감싸서 사용)
+    service_name   서비스 이름 (SERVICE_NAME)
+    day            몇 번째 날 (1~31)          total_days  전체 일수 (31)
+    date           12월 1일                   weekday     월~일
+    title          captions.csv의 title       message     captions.csv의 message
+    image_count    그날 이미지 장수
+    day_src        "Day 1 / 31" 필기체 이미지 (fonts/ 폰트로 매일 자동 생성)
+    day_width      그 이미지의 표시 너비(px)   day_label   "Day 1 / 31" 글자
 
-  조건 / 반복
-    {{#message}} ... {{/message}}     message가 있을 때만 표시
-    {{^message}} ... {{/message}}     message가 없을 때만 표시
-    {{#multiple}} ... {{/multiple}}   이미지가 2장 이상일 때만 표시
-    {{#images}} <img src="{{src}}"> {{/images}}   이미지마다 반복 ({{index}} = 1, 2, 3...)
-    {{#rows}} <tr> {{#cells}} <td>{{#src}}<img src="{{src}}">{{/src}}</td> {{/cells}} </tr> {{/rows}}
-                                      2열 그리드 (열 수는 GRID_COLUMNS 변수, 기본 2). 빈 칸은 src가 비어 있음
+  이미지 배치 (자동)
+    rows   줄 목록. 각 줄의 cells 는 칸 목록이고, 칸마다 w(너비 %)와 src(이미지)가 있습니다.
+           이미지 비율에 맞춰 같은 줄은 높이가 같고 가로를 꽉 채웁니다.
+           마지막 줄이 모자라면 가운데 정렬용 빈 칸(src 없음)이 양옆에 들어갑니다.
+    한 줄에 몇 장 들어갈지는 ROW_TARGET 변수 (기본 1.1, 클수록 한 줄에 더 많이)
 
-  메일 앱 호환을 위해 CSS는 <style> 대신 style="" 속성(인라인)으로 쓰는 게 안전합니다.
+  메일 앱 호환을 위해 CSS는 style 태그 대신 style="" 속성(인라인)으로 쓰는 게 안전합니다.
 -->
 <html>
 <body style="margin:0;padding:0;background:#FFFEFA">
-<!-- Gmail은 body 배경을 지우므로 표 전체에 배경색을 한 번 더 지정 -->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFEFA" style="background:#FFFEFA">
 <tr><td align="center" style="padding:24px 4px 16px">
 
@@ -33,13 +29,13 @@
 
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:760px;margin:0 auto">
     {{#rows}}
-    <tr>
+    <tr><td style="padding:0">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed"><tr>
       {{#cells}}
-      <td width="{{cell_width}}" valign="top" style="padding:3px">
-        {{#src}}<img src="{{src}}" alt="{{day_label}} {{index}}" width="100%" style="display:block;width:100%;height:auto;border:0;border-radius:8px">{{/src}}
-      </td>
+        <td width="{{w}}%" valign="top" style="width:{{w}}%;padding:3px">{{#src}}<img src="{{src}}" alt="{{day_label}} {{index}}" width="100%" style="display:block;width:100%;height:auto;border:0;border-radius:8px">{{/src}}</td>
       {{/cells}}
-    </tr>
+      </tr></table>
+    </td></tr>
     {{/rows}}
   </table>
 
