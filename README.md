@@ -38,31 +38,23 @@ python send_daily.py --check
 2. https://myaccount.google.com/apppasswords 에서 앱 비밀번호 생성 (16자리)
 
 ### 3. 구독 신청 받기 — Tally (10분)
-https://tally.so 에서 폼 2개를 만듭니다. 스크립트가 **Tally API로 응답을 직접 읽으므로** 구글 시트 연결은 필요 없습니다.
+https://tally.so 에서 구독 폼을 만듭니다. 스크립트가 **Tally API로 응답을 직접 읽으므로** 구글 시트 연결은 필요 없습니다.
 
-**① 구독 폼**
 - 질문: *Email* 블록 하나, 필수
 - 체크박스: 개인정보 수집·이용 동의 (필수) — 수집 항목: 이메일 / 목적: 배경화면 발송 / 보유기간: 서비스 종료 후 파기
-
-**② 수신거부 폼**
-- 질문: *Email* 블록 하나
-- 이 폼의 공유 링크(`tally.so/r/…`)가 아래 `UNSUBSCRIBE_URL`이 됩니다 (메일 하단에 표시됨)
-
-**폼 ID와 API 키**
 - 폼 ID: 공유 링크 `https://tally.so/r/w7Xb9Q`의 마지막 부분 (`w7Xb9Q`)
 - API 키: Tally 설정 > *API keys* > Create API key (한 번만 보이니 바로 복사)
 
-> 완료된 응답(`completed`)만 읽고, Email 질문의 답을 구독자로 씁니다. 같은 주소가 여러 번 신청해도 한 번만 보냅니다.
+> 완료된 응답만 읽고, Email 질문의 답을 구독자로 씁니다. 같은 주소가 여러 번 신청해도 한 번만 보냅니다.
 
-<details><summary>구글 시트로 받고 싶다면 (선택)</summary>
+**구독 취소 처리**: 메일 하단에 "그만 받고 싶다면 답장해 주세요"가 들어가고, 메일 앱의 *구독 취소* 버튼도 보낸 주소로 메일이 오게 되어 있습니다.
+요청이 오면 **Tally 응답 목록에서 그 사람의 응답을 삭제**하세요. 다음 발송부터 빠집니다.
 
-Tally Integrations에서 Google Sheets를 연결한 뒤, 서비스 계정을 만들어 두 시트를 공유하고
-`SHEET_ID`, `UNSUBSCRIBE_SHEET_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON`을 등록하면 시트에서 읽습니다.
-`TALLY_API_KEY`가 있으면 Tally API가 우선입니다.
+<details><summary>Tally 대신 구글 시트 / CSV (선택)</summary>
+
+- 구글 시트: `SHEET_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON` 등록 (서비스 계정에 시트 공유). `TALLY_API_KEY`가 있으면 Tally가 우선입니다.
+- CSV: `subscribers.csv`(첫 줄 `이메일 주소`)에 직접 적어서 커밋. 반드시 **비공개 저장소**에서만.
 </details>
-
-> Tally 없이 하려면 `subscribers.csv`(첫 줄 `이메일 주소`)에 직접 적어서 커밋해도 됩니다.
-> 이때는 반드시 **비공개(private) 저장소**를 쓰세요.
 
 ### 4. GitHub 저장소 (10분)
 1. **Private** 저장소 생성 후 이 폴더 전체 push (default 브랜치에 있어야 스케줄이 돕니다)
@@ -75,8 +67,6 @@ Tally Integrations에서 Google Sheets를 연결한 뒤, 서비스 계정을 만
 | Secret | `FROM_EMAIL` | 보내는 Gmail 주소 |
 | Secret | `TALLY_API_KEY` | Tally API 키 |
 | Variable | `TALLY_SUBSCRIBE_FORM_ID` | 구독 폼 ID |
-| Variable | `TALLY_UNSUBSCRIBE_FORM_ID` | 수신거부 폼 ID |
-| Variable | `UNSUBSCRIBE_URL` | 수신거부 폼 링크 (`https://tally.so/r/…`) |
 | Variable | `SERVICE_NAME` | (선택) 서비스 이름. 기본 `12월의 배경화면` |
 | Variable | `FROM_NAME` | (선택) 보낸사람 표시 이름 |
 

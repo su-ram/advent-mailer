@@ -163,51 +163,25 @@ def _tally_emails(form_id: str, api_key: str) -> list[str]:
 
 
 def load_subscribers() -> list[str]:
+    """구독자 목록. Tally API > 구글 시트 > subscribers.csv 순으로 사용.
+    구독 취소한 사람은 Tally에서 해당 응답을 삭제하면 다음 발송부터 빠진다."""
     tally_key = os.getenv("TALLY_API_KEY")
     sheet_id = os.getenv("SHEET_ID")
     if tally_key:
         subs = _tally_emails(os.environ["TALLY_SUBSCRIBE_FORM_ID"], tally_key)
-        unsub_form = os.getenv("TALLY_UNSUBSCRIBE_FORM_ID", "")
-        if unsub_form:
-            unsubs = _tally_emails(unsub_form, tally_key)
-        else:
-            print("⚠ 수신거부 폼이 설정되지 않았습니다 (TALLY_UNSUBSCRIBE_FORM_ID).")
-            unsubs = []
     elif sheet_id:
         import gspread  # 구글 시트 사용할 때만 필요
 
         gc = gspread.service_account_from_dict(json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"]))
-
-        def read_tab(spreadsheet_id: str, tab: str) -> list[list[str]]:
-            """tab을 비우면 첫 번째 탭을 읽는다 (Tally가 만든 시트는 탭이 하나)."""
-            sh = gc.open_by_key(spreadsheet_id)
-            ws = sh.worksheet(tab) if tab else sh.sheet1
-            return ws.get_all_values()
-
-        subs = _emails_from_rows(read_tab(sheet_id, os.getenv("SUBSCRIBE_TAB", "")))
-
-        # 수신거부: Tally는 폼마다 시트가 따로 생기므로 별도 ID. 비우면 같은 시트의 탭에서 찾음.
-        unsub_id = os.getenv("UNSUBSCRIBE_SHEET_ID") or ""
-        unsub_tab = os.getenv("UNSUBSCRIBE_TAB", "")
-        if unsub_id:
-            unsubs = _emails_from_rows(read_tab(unsub_id, unsub_tab))
-        elif unsub_tab:
-            try:
-                unsubs = _emails_from_rows(read_tab(sheet_id, unsub_tab))
-            except gspread.WorksheetNotFound:
-                print(f"⚠ 수신거부 탭 '{unsub_tab}'을 찾지 못해 수신거부 없이 진행합니다.")
-                unsubs = []
-        else:
-            print("⚠ 수신거부 시트가 설정되지 않았습니다 (UNSUBSCRIBE_SHEET_ID).")
-            unsubs = []
+        sh = gc.open_by_key(sheet_id)
+        tab = os.getenv("SUBSCRIBE_TAB", "")
+        subs = _emails_from_rows((sh.worksheet(tab) if tab else sh.sheet1).get_all_values())
     else:
         subs = _emails_from_rows(_read_csv(ROOT / "subscribers.csv"))
-        unsubs = _emails_from_rows(_read_csv(ROOT / "unsubscribed.csv"))
 
-    blocked = set(unsubs)
     seen, result = set(), []
-    for e in subs:  # 가입 순서 유지 + 중복 제거
-        if e not in seen and e not in blocked:
+    for e in subs:  # 순서 유지 + 중복 제거
+        if e not in seen:
             seen.add(e)
             result.append(e)
     return result
@@ -249,7 +223,6 @@ def template_context(d: date, n_images: int, caption: dict) -> dict:
         "message": (caption.get("message") or "").strip(),
         "image_count": n_images,
         "multiple": n_images > 1,
-        "unsubscribe_url": os.getenv("UNSUBSCRIBE_URL", ""),
     }
 
 
@@ -276,8 +249,8 @@ def build_message(d: date, imgs: list[Path], previews: list[bytes], to: str, cap
     msg["Subject"] = subject
     msg["From"] = formataddr((os.getenv("FROM_NAME") or SERVICE_NAME, os.environ["FROM_EMAIL"]))
     msg["To"] = to
-    if ctx["unsubscribe_url"]:
-        msg["List-Unsubscribe"] = f"<{ctx['unsubscribe_url']}>"
+    # 메일 앱의 '구독 취소' 버튼 → 보낸 주소로 메일이 오게 함
+    msg["List-Unsubscribe"] = f"<mailto:{os.environ['FROM_EMAIL']}?subject=unsubscribe>"
 
     msg.set_content(text)
     msg.add_alternative(body, subtype="html")
